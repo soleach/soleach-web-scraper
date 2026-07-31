@@ -13,7 +13,7 @@ import pytest
 
 from beauty_audit import anonymize
 from beauty_audit.brands import BrandListError, load_brands, normalise_domain
-from beauty_audit.detect import ai_crawlers, page, platform, tracking
+from beauty_audit.detect import ai_crawlers, commerce, page, platform, tracking
 from beauty_audit.discover import CATEGORY_PATTERNS, PRODUCT_PATTERNS, _pick, _usable
 from beauty_audit.fetch import decode_body
 
@@ -528,3 +528,71 @@ def test_first_party_requests_are_not_counted_as_third_party():
         "example.com",
     )
     assert profile.third_party_domains == 1
+
+
+# ----------------------------------------------------------------- commerce
+
+
+def _store(**kwargs):
+    base = dict(
+        cart_links=0,
+        cart_elements=0,
+        add_to_cart_text=False,
+        retailer_links=[],
+        rendered_html="",
+        requests=[],
+        platform_category=None,
+        product_page_verified=False,
+    )
+    return commerce.detect(**(base | kwargs))
+
+
+def test_cart_link_marks_an_own_store():
+    profile = _store(cart_links=2)
+    assert profile.store_type == "kendi_magazasi"
+    assert "sepet_linki" in profile.evidence
+
+
+def test_satin_al_alone_is_not_a_store():
+    """Regression: two catalogue sites were filed as shops.
+
+    Their product pages passed commerce verification on the strength of a
+    "Satın al" button — which on nivea.com.tr and maybelline.com.tr opens a
+    list of retailers, not a basket. Neither site has "Sepete ekle" anywhere.
+    """
+    profile = _store(product_page_verified=True)
+    assert profile.store_type == "vitrin"
+    assert profile.evidence == []
+    assert "dogrulanmis_urun_sayfasi" in profile.weak_signals
+
+
+def test_cart_shaped_class_alone_is_not_a_store():
+    """Retailer widgets on catalogue sites carry `cart` in their class names."""
+    profile = _store(cart_elements=3)
+    assert profile.store_type == "vitrin"
+    assert "sepet_gorunumlu_oge" in profile.weak_signals
+
+
+def test_retailer_links_without_a_basket_are_a_third_category():
+    profile = _store(retailer_links=["trendyol", "hepsiburada", "trendyol"])
+    assert profile.store_type == "pazaryeri_yonlendirme"
+    assert profile.sells_online is True
+    assert profile.retailer_links == ["hepsiburada", "trendyol"]
+
+
+def test_ecommerce_platform_counts_even_without_a_visible_cart():
+    profile = _store(platform_category="tr_ecommerce")
+    assert profile.store_type == "kendi_magazasi"
+    assert "eticaret_altyapisi" in profile.evidence
+
+
+def test_turkish_payment_providers_are_recognised():
+    profile = _store(requests=["https://api.iyzipay.com/x", "https://www.paytr.com/y"])
+    assert profile.payment_providers == ["iyzico", "paytr"]
+    assert profile.store_type == "kendi_magazasi"
+
+
+def test_showcase_site_has_no_purchase_path():
+    profile = _store()
+    assert profile.store_type == "vitrin"
+    assert profile.sells_online is False

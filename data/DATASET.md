@@ -113,6 +113,28 @@ okunur. `--no-browser` ile çalıştırılan taramalarda hepsi boştur.
 Pixel ve ölçüm kimlikleri sayım için ayrıştırılır ama **hiçbir sütunda
 yayımlanmaz**. Bulgu varlıktır; kimlik markanındır.
 
+## Satış kanalı
+
+| Sütun | Açıklama |
+|---|---|
+| `store_type` | `kendi_magazasi` \| `pazaryeri_yonlendirme` \| `vitrin` |
+| `store_has_own_shop` | Sitede sepet var |
+| `store_sells_online` | Kendi mağazası ya da gösterilebilir bir satın alma yolu var |
+| `store_evidence` | Kararı veren güçlü sinyaller, `\|` ayraçlı |
+| `store_weak_signals` | Destekleyici ama tek başına yetersiz sinyaller |
+| `store_cart_links` | Sepet URL'sine giden link sayısı (güçlü) |
+| `store_cart_elements` | Sınıf/id'sinde "cart" geçen öğe sayısı (zayıf) |
+| `store_add_to_cart_text` | Sayfada "Sepete ekle" / "Add to cart" geçiyor |
+| `store_retailer_links` | Dışarı çıkan pazaryeri/eczane alan adları |
+| `store_payment_providers` | Tespit edilen ödeme altyapıları |
+
+`"Satın al"` bilinçli olarak kanıt sayılmaz — katalog sitesinde sepet değil,
+perakendeci listesi açar. Bu ayrımı yapmadığımız sürümde iki vitrin sitesi
+mağaza olarak sınıflanmıştı.
+
+Ürün ve funnel metrikleri (`offers`, `price`, `availability`, `ViewContent`)
+`analyze` çıktısında **sadece `kendi_magazasi` üzerinden** hesaplanır.
+
 ## Platform
 
 | Sütun | Açıklama |

@@ -19,7 +19,7 @@ from typing import Any
 from .brands import Brand
 from .browser import BrowserSession
 from .config import CrawlConfig
-from .detect import ai_crawlers, page, platform, tracking
+from .detect import ai_crawlers, commerce, page, platform, tracking
 from .discover import discover
 from .fetch import Fetcher, Response
 
@@ -132,7 +132,14 @@ async def audit_brand(
     if browser is None:
         record |= _empty_tracking_fields()
     else:
-        record |= await _tracking_fields(fetcher, browser, brand, record.get("product_url"))
+        record |= await _tracking_fields(
+            fetcher,
+            browser,
+            brand,
+            record.get("product_url"),
+            platform_category=record.get("platform_category"),
+            product_verified=bool(record.get("product_verified")),
+        )
 
     return record
 
@@ -142,6 +149,9 @@ async def _tracking_fields(
     browser: BrowserSession,
     brand: Brand,
     product_url: str | None,
+    *,
+    platform_category: str | None = None,
+    product_verified: bool = False,
 ) -> dict[str, Any]:
     """Render the homepage (and product page) and read the tags that fire.
 
@@ -167,6 +177,29 @@ async def _tracking_fields(
 
     if not home.ok:
         return fields
+
+    store = commerce.detect(
+        cart_links=home.cart_links,
+        cart_elements=home.cart_elements,
+        add_to_cart_text=home.add_to_cart_text,
+        retailer_links=home.retailer_links,
+        rendered_html=home.html,
+        requests=home.requests,
+        platform_category=platform_category,
+        product_page_verified=product_verified,
+    )
+    fields |= {
+        "store_type": store.store_type,
+        "store_has_own_shop": store.has_own_store,
+        "store_sells_online": store.sells_online,
+        "store_evidence": "|".join(store.evidence),
+        "store_cart_links": store.cart_links,
+        "store_cart_elements": store.cart_elements,
+        "store_add_to_cart_text": store.add_to_cart_text,
+        "store_weak_signals": "|".join(store.weak_signals),
+        "store_retailer_links": "|".join(store.retailer_links),
+        "store_payment_providers": "|".join(store.payment_providers),
+    }
 
     profile = tracking.detect(
         home.requests, home.html, brand.domain, consent_ui_visible=home.consent_ui
@@ -463,6 +496,16 @@ def _empty_tracking_fields() -> dict[str, Any]:
         "browser_error": None,
         "browser_ms": None,
         "browser_blocked": None,
+        "store_type": None,
+        "store_has_own_shop": None,
+        "store_sells_online": None,
+        "store_evidence": None,
+        "store_cart_links": None,
+        "store_cart_elements": None,
+        "store_add_to_cart_text": None,
+        "store_weak_signals": None,
+        "store_retailer_links": None,
+        "store_payment_providers": None,
         "px_meta_pixel": None,
         "px_meta_pixel_script": None,
         "px_meta_pixel_count": None,

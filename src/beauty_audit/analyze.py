@@ -137,20 +137,72 @@ def summarise(df: pd.DataFrame) -> dict[str, list[Stat]]:
             )
         )
     if not with_product.empty:
+        # Product markup helps an answer engine describe the item whether or not
+        # you can buy it here, so this one keeps the full denominator.
         for column, label in (
             ("product_has_product", "Ürün sayfasında Product şeması"),
-            ("product_has_offers", "  └ offers alanı dolu"),
-            ("product_has_price", "  └ price alanı dolu"),
-            ("product_has_availability", "  └ availability alanı dolu"),
-            ("product_has_rating", "  └ aggregateRating var"),
             ("product_has_brand", "  └ brand alanı dolu"),
+            ("product_has_rating", "  └ aggregateRating var"),
         ):
             if column in with_product:
                 schema.append(
                     Stat(label, int(with_product[column].fillna(False).sum()),
                          len(with_product))
                 )
+
+        # `offers`, `price` and `availability` describe a transaction. On a
+        # catalogue site that sends you to a pharmacy there is no transaction to
+        # describe, so counting their absence as a failure would be wrong.
+        shops = (
+            with_product[with_product["store_type"] == "kendi_magazasi"]
+            if "store_type" in with_product
+            else with_product
+        )
+        if not shops.empty:
+            schema.append(
+                Stat("Bunlardan kendi mağazası olan", len(shops), len(with_product),
+                     "← ticaret alanlarının paydası")
+            )
+            for column, label in (
+                ("product_has_offers", "  └ offers alanı dolu"),
+                ("product_has_price", "  └ price alanı dolu"),
+                ("product_has_availability", "  └ availability alanı dolu"),
+            ):
+                if column in shops:
+                    schema.append(
+                        Stat(label, int(shops[column].fillna(False).sum()), len(shops))
+                    )
     groups["Yapılandırılmış veri"] = schema
+
+    # --- sales channel -----------------------------------------------------
+    if "store_type" in reachable:
+        classified = reachable[reachable["store_type"].notna()]
+        if not classified.empty:
+            k = len(classified)
+            channel = [
+                Stat("Satış kanalı belirlenebilen marka", k, len(reachable),
+                     "← aşağıdaki oranların paydası"),
+                Stat("Kendi mağazası var",
+                     int((classified["store_type"] == "kendi_magazasi").sum()), k),
+                Stat("Pazaryeri/eczaneye yönlendiriyor",
+                     int((classified["store_type"] == "pazaryeri_yonlendirme").sum()), k),
+                Stat("Vitrin — sitede satın alma yolu yok",
+                     int((classified["store_type"] == "vitrin").sum()), k,
+                     "← ürün/funnel metrikleri bunlar için anlamsız"),
+            ]
+            if "store_payment_providers" in classified:
+                providers = (
+                    classified["store_payment_providers"].dropna().astype(str)
+                    .str.split("|").explode()
+                )
+                providers = providers[providers.str.len() > 0]
+                if not providers.empty:
+                    top = ", ".join(
+                        f"{name} ({count})"
+                        for name, count in providers.value_counts().head(5).items()
+                    )
+                    channel.append(Stat(f"Görülen ödeme altyapıları: {top}", 0, 0))
+            groups["Satış kanalı"] = channel
 
     # --- technical hygiene -------------------------------------------------
     tech: list[Stat] = []
@@ -223,16 +275,23 @@ def summarise(df: pd.DataFrame) -> dict[str, list[Stat]]:
                      len(fired), "← dönüşümler çift sayılıyor")
             )
 
+        # ViewContent is a shop event. A catalogue site has nothing to fire it
+        # for, so it belongs in the store-only denominator.
         with_product_render = (
             rendered[rendered["px_product_captured"].fillna(False)]
             if "px_product_captured" in rendered
             else rendered.iloc[0:0]
         )
+        if "store_type" in with_product_render:
+            with_product_render = with_product_render[
+                with_product_render["store_type"] == "kendi_magazasi"
+            ]
         if not with_product_render.empty:
             tags.append(
                 Stat("Ürün sayfasında ViewContent tetikleniyor",
                      int(with_product_render["px_product_viewcontent"].fillna(False).sum()),
-                     len(with_product_render))
+                     len(with_product_render),
+                     "← sadece kendi mağazası olanlar")
             )
         if "px_third_party_domains" in rendered:
             median = rendered["px_third_party_domains"].median()

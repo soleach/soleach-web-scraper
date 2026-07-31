@@ -57,6 +57,61 @@ CONSENT_UI_PROBE = """
 """
 
 
+# Is there a way to buy on this site, or does it send you elsewhere?
+#
+# Has to run against the rendered DOM. Turkish beauty storefronts are mostly
+# JS-rendered, so searching the HTML source for a `/sepet` link finds nothing on
+# sites that plainly do have a basket — in the pilot that mistake would have
+# filed Flormar and Golden Rose as brochure sites.
+STORE_PROBE = """
+() => {
+  // Two tiers, because they are not equally trustworthy. A link whose href
+  // actually points at a basket URL is close to proof. An element that merely
+  // has "cart" somewhere in its class name is not — L'Oréal's retailer
+  // widgets carry such classes on sites that have no basket at all.
+  const cartLinkSelector = [
+    'a[href*="sepet" i]', 'a[href*="/cart" i]', 'a[href*="basket" i]',
+    'a[href*="checkout" i]'
+  ].join(',');
+  const cartElementSelector = [
+    '[class*="cart" i]', '[class*="sepet" i]', '[class*="basket" i]',
+    '[id*="cart" i]', '[id*="sepet" i]',
+    '[data-testid*="cart" i]', '[aria-label*="sepet" i]', '[aria-label*="cart" i]'
+  ].join(',');
+
+  // "Sepete ekle" means this site has a basket. "Satın al" does not — on a
+  // catalogue site it opens a list of shops that stock the product. Only the
+  // unambiguous phrasing counts as evidence of an own store.
+  const addToCart = /sepete\\s*(ekle|at)|add\\s+to\\s+(cart|bag|basket)/i;
+
+  // Turkish marketplaces and retail chains a brand site links to when it has
+  // no basket of its own. `eczane` catches the dermocosmetic pharmacy channel.
+  const retailer = new RegExp(
+    'trendyol|hepsiburada|n11\\\\.com|amazon\\\\.com\\\\.tr|ciceksepeti|pttavm' +
+    '|gratis\\\\.com|watsons|rossmann|migros|carrefoursa|a101|sokmarket' +
+    '|boyner|morhipo|flo\\\\.com|sephora|douglas|eczane|dermo',
+    'i'
+  );
+
+  const host = location.hostname.replace(/^www\\./, '');
+  const found = new Set();
+  for (const anchor of document.querySelectorAll('a[href]')) {
+    const href = anchor.href || '';
+    if (href.includes(host)) continue;
+    const match = href.match(retailer);
+    if (match) found.add(match[0].toLowerCase());
+  }
+
+  return {
+    cartLinks: document.querySelectorAll(cartLinkSelector).length,
+    cartElements: document.querySelectorAll(cartElementSelector).length,
+    addToCart: addToCart.test(document.body ? document.body.innerText : ''),
+    retailers: [...found]
+  };
+}
+"""
+
+
 @dataclass
 class PageCapture:
     url: str
@@ -69,6 +124,11 @@ class PageCapture:
     error: str | None = None
     # Whether a consent banner was on screen and unanswered when we looked.
     consent_ui: bool = False
+    # Purchase-path signals read from the rendered DOM.
+    cart_links: int = 0
+    cart_elements: int = 0
+    add_to_cart_text: bool = False
+    retailer_links: list[str] = field(default_factory=list)
 
     @property
     def ok(self) -> bool:
@@ -142,6 +202,17 @@ class BrowserSession:
                     capture.consent_ui = bool(await page.evaluate(CONSENT_UI_PROBE))
                 except Exception:
                     capture.consent_ui = False
+                try:
+                    store = await page.evaluate(STORE_PROBE)
+                    capture.cart_links = int(store.get("cartLinks", 0))
+                    capture.cart_elements = int(store.get("cartElements", 0))
+                    capture.add_to_cart_text = bool(store.get("addToCart", False))
+                    capture.retailer_links = sorted(store.get("retailers", []))
+                except Exception:
+                    # Leaves the defaults (no cart, no retailers). The page
+                    # itself loaded, so the tag measurements stay valid; only
+                    # the store classification degrades to "vitrin".
+                    capture.cart_elements = 0
             except Exception as exc:
                 capture.error = f"{type(exc).__name__}: {exc}"
             finally:

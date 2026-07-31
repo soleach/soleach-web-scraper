@@ -69,7 +69,38 @@ kuramaz.
 > | `onay_bekliyor` | Etiket tutuluyor — doğru davranış, kurulum görünmüyor |
 > | `etiket_yok` | Ne banner ne etiket |
 
-### 3. Yapılandırılmış veri
+### 3. Satış kanalı — mağazası var mı?
+
+Türkiye'deki güzellik markası sitelerinin azımsanmayacak kısmı **mağaza değil,
+katalog**. Özellikle global markaların `.com.tr` siteleri ürünü anlatıp sizi
+Trendyol'a, Gratis'e ya da eczaneye yönlendiriyor.
+
+Bunları başarısız mağaza saymak iki kere yanlış olur: eksik `Product` şeması ve
+tetiklenmeyen `ViewContent` bir hata değil, hiç var olmamış bir şeyin yokluğu.
+Ayırmak veri setinin geri kalanını kullanılabilir kılıyor — GEO, yapılandırılmış
+veri ve teknik hijyen her marka için geçerli; ürün ve funnel metrikleri sadece
+funnel'ı olanlar için.
+
+| `store_type` | Anlamı |
+|---|---|
+| `kendi_magazasi` | Sitede sepete ekleyebiliyorsunuz |
+| `pazaryeri_yonlendirme` | Sepet yok, ama pazaryeri/eczane linkleri var — marka satıyor, burada değil |
+| `vitrin` | Satın alma yolu bulunamadı |
+
+Kanıt render edilmiş DOM'dan okunuyor ve iki kademeli: **sepet URL'sine giden
+bir link** ya da **"Sepete ekle" metni** güçlü kanıt; sınıf adında "cart" geçen
+bir öğe değil — katalog sitelerindeki perakendeci widget'ları o sınıfları
+taşıyor. `"Satın al"` da tek başına sayılmıyor; katalog sitesinde sepet değil,
+mağaza listesi açıyor.
+
+Ayrıca ödeme altyapısı tespit ediliyor: iyzico, PayTR, Craftgate, Param, Sipay,
+Masterpass, Paycell, Shopier, Stripe.
+
+> `vitrin` "bu marka hiçbir yerde satmıyor" demek değil — "sitesinde satın alma
+> yolu bulamadık" demek. Marka listenize mağazası olmayan markaları rahatlıkla
+> ekleyebilirsiniz; ticaret metrikleri onları otomatik olarak dışarıda bırakır.
+
+### 4. Yapılandırılmış veri
 
 JSON-LD blokları ayrıştırılır: `Organization`, `FAQPage`, `BreadcrumbList`,
 `Product`. Ürün sayfalarında **varlık değil eksiksizlik** ölçülür — `offers`,
@@ -77,7 +108,7 @@ JSON-LD blokları ayrıştırılır: `Organization`, `FAQPage`, `BreadcrumbList`
 bırakılmış `Product` işaretlemesi en yaygın durum. Parse edilemeyen bozuk
 JSON-LD blokları da ayrıca sayılır.
 
-### 4. E-ticaret altyapısı
+### 5. E-ticaret altyapısı
 
 Shopify, WooCommerce, Magento, PrestaShop **ve Türkiye'ye özgü platformlar**:
 Ticimax, İdeasoft, T-Soft, ikas, Platin Market, Projesoft, Faprika.
@@ -87,7 +118,7 @@ Ticimax, İdeasoft, T-Soft, ikas, Platin Market, Projesoft, Faprika.
 e-ticaretinin önemli bir kısmı bu platformlarda. Varsayılan SEO/işaretleme
 çıktılarını Shopify ile karşılaştırmak bu çalışmanın en özgün kısmı.
 
-### 5. Teknik hijyen
+### 6. Teknik hijyen
 
 HTTPS, HSTS, canonical, viewport, `noindex` kazaları, sitemap erişilebilirliği,
 hreflang, sayfa ağırlığı, yanıt süresi.
