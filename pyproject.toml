@@ -1,0 +1,46 @@
+[project]
+name = "beauty-web-audit"
+version = "0.1.0"
+description = "Reproducible digital-maturity audit of beauty brand websites (AI crawler policy, tracking setup, e-commerce platform, structured data)."
+readme = "README.md"
+requires-python = ">=3.12"
+license = { text = "MIT" }
+dependencies = [
+    "httpx[http2]>=0.28",
+    "selectolax>=0.3.25",
+    "protego>=0.5",
+    "typer>=0.15",
+    "rich>=13.9",
+    "pydantic>=2.10",
+    "tldextract>=5.1",
+    "playwright>=1.49",
+    "pandas>=2.2",
+    "matplotlib>=3.9",
+]
+
+[project.scripts]
+beauty-audit = "beauty_audit.cli:app"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/beauty_audit"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+# A crawler meets every kind of malformed HTML, broken certificate and
+# non-compliant robots.txt there is. Catching broad exceptions at the site
+# boundary is the design: one bad site must degrade to a recorded error, never
+# take down a run that has been going for hours.
+ignore = ["BLE001"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "ruff>=0.8",
+]

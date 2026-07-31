@@ -1,0 +1,235 @@
+"""Command line interface."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from pathlib import Path
+from typing import Annotated
+
+import typer
+from rich.console import Console
+from rich.table import Table
+
+from . import analyze as analyze_mod
+from . import anonymize as anon_mod
+from .audit import run_audit
+from .brands import BrandListError, load_brands
+from .config import USER_AGENT, CrawlConfig
+from .fetch import load_cache_stats
+
+app = typer.Typer(
+    add_completion=False,
+    help="Güzellik markası web sitelerinin dijital olgunluk taraması.",
+)
+console = Console()
+
+DEFAULT_LIST = Path("data/brands.txt")
+DEFAULT_JSONL = Path("out/audit.jsonl")
+
+
+@app.command()
+def validate(
+    list_path: Annotated[Path, typer.Option("--list", "-l", help="Marka listesi")] = DEFAULT_LIST,
+) -> None:
+    """Marka listesini kontrol et: format, tekrar, segment dağılımı."""
+    try:
+        brands = load_brands(list_path)
+    except BrandListError as exc:
+        console.print(f"[red]Liste hatalı:[/red]\n{exc}")
+        raise typer.Exit(1)
+    except FileNotFoundError:
+        console.print(f"[red]Liste bulunamadı:[/red] {list_path}")
+        raise typer.Exit(1)
+
+    table = Table(title=f"{list_path} — {len(brands)} marka")
+    table.add_column("Segment")
+    table.add_column("Adet", justify="right")
+    counts: dict[str, int] = {}
+    for brand in brands:
+        counts[brand.segment] = counts.get(brand.segment, 0) + 1
+    for segment, count in sorted(counts.items(), key=lambda kv: -kv[1]):
+        table.add_row(segment, str(count))
+    console.print(table)
+    console.print(f"[green]Liste geçerli.[/green] {len(brands)} benzersiz alan adı.")
+
+
+@app.command()
+def audit(
+    list_path: Annotated[Path, typer.Option("--list", "-l")] = DEFAULT_LIST,
+    out: Annotated[Path, typer.Option("--out", "-o")] = DEFAULT_JSONL,
+    delay: Annotated[float, typer.Option(help="Aynı siteye istekler arası saniye")] = 4.0,
+    concurrency: Annotated[int, typer.Option(help="Eşzamanlı site sayısı")] = 4,
+    limit: Annotated[int, typer.Option(help="Sadece ilk N marka (test için)")] = 0,
+    fresh: Annotated[bool, typer.Option("--fresh", help="Önbelleği ve ilerlemeyi yok say")] = False,
+    cache_hours: Annotated[float, typer.Option(help="Önbellek geçerlilik süresi (saat)")] = 168.0,
+) -> None:
+    """Taramayı çalıştır. Yarıda kesilirse aynı komut kaldığı yerden devam eder."""
+    try:
+        brands = load_brands(list_path)
+    except (BrandListError, FileNotFoundError) as exc:
+        console.print(f"[red]{exc}[/red]")
+        raise typer.Exit(1)
+
+    if limit:
+        brands = brands[:limit]
+
+    config = CrawlConfig(
+        delay=delay,
+        concurrency=concurrency,
+        cache_max_age_hours=0.0 if fresh else cache_hours,
+    )
+
+    console.print(f"[bold]{len(brands)}[/bold] marka taranacak")
+    console.print(f"User-Agent : {USER_AGENT}")
+    console.print(f"Hız        : site başına {delay}s gecikme, {concurrency} eşzamanlı site")
+    console.print(f"Çıktı      : {out}\n")
+
+    if fresh and out.exists():
+        out.unlink()
+
+    total = len(brands)
+
+    def progress(brand, record, completed: int) -> None:
+        status = record.get("audit_status")
+        if status == "ok":
+            policy = record.get("ai_policy", "?")
+            platform = record.get("platform", "?")
+            mark = "[green]✓[/green]"
+            detail = f"{platform:<16} {policy}"
+        else:
+            mark = "[red]✗[/red]"
+            detail = f"[red]{status}[/red] {record.get('home_error') or ''}"
+        console.print(f"{mark} [{completed:>3}/{total}] {brand.domain:<32} {detail}")
+
+    results = asyncio.run(run_audit(brands, config, out, on_done=progress, resume=not fresh))
+
+    ok = sum(1 for r in results if r.get("audit_status") == "ok")
+    entries, megabytes = load_cache_stats(config)
+    console.print(
+        f"\n[bold]Bitti.[/bold] {ok}/{len(results)} site erişilebilir. "
+        f"Önbellek: {entries} yanıt, {megabytes:.1f} MB"
+    )
+    console.print(f"CSV üretmek için: [cyan]beauty-audit export --input {out}[/cyan]")
+
+
+@app.command()
+def export(
+    input_path: Annotated[Path, typer.Option("--input", "-i")] = DEFAULT_JSONL,
+    out: Annotated[Path, typer.Option("--out", "-o")] = Path("results/audit.csv"),
+) -> None:
+    """JSONL çıktısını CSV'ye çevir."""
+    import pandas as pd
+
+    if not input_path.exists():
+        console.print(f"[red]Bulunamadı:[/red] {input_path}")
+        raise typer.Exit(1)
+
+    records = [
+        json.loads(line)
+        for line in input_path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    if not records:
+        console.print("[red]Kayıt yok.[/red]")
+        raise typer.Exit(1)
+
+    df = pd.DataFrame(records).sort_values(["segment", "domain"])
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(out, index=False)
+    console.print(f"[green]{len(df)} satır × {len(df.columns)} sütun[/green] → {out}")
+
+
+@app.command()
+def analyze(
+    input_path: Annotated[Path, typer.Option("--input", "-i")] = Path("results/audit.csv"),
+    out_dir: Annotated[Path, typer.Option("--out-dir")] = Path("results"),
+) -> None:
+    """Özet istatistikleri hesapla ve yazdır."""
+    import pandas as pd
+
+    if not input_path.exists():
+        console.print(f"[red]Bulunamadı:[/red] {input_path}")
+        raise typer.Exit(1)
+
+    df = pd.read_csv(input_path)
+
+    for title, stats in analyze_mod.summarise(df).items():
+        if not stats:
+            continue
+        console.print(f"\n[bold cyan]{title}[/bold cyan]")
+        for stat in stats:
+            console.print("  " + stat.line())
+
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    platforms = analyze_mod.platform_breakdown(df)
+    if not platforms.empty:
+        console.print("\n[bold cyan]Platform kırılımı[/bold cyan]")
+        console.print(platforms.to_string())
+        platforms.to_csv(out_dir / "by_platform.csv")
+
+    segments = analyze_mod.segment_breakdown(df)
+    if not segments.empty:
+        console.print("\n[bold cyan]Segment kırılımı[/bold cyan]")
+        console.print(segments.to_string())
+        segments.to_csv(out_dir / "by_segment.csv")
+
+    console.print(f"\n[green]Kırılım tabloları {out_dir}/ altına yazıldı.[/green]")
+
+
+@app.command()
+def anonymize(
+    input_path: Annotated[Path, typer.Argument(help="Anonimleştirilecek CSV")],
+    out: Annotated[Path, typer.Option("--out", "-o")] = Path("results/audit.anon.csv"),
+    k: Annotated[int, typer.Option(help="k-anonimlik eşiği")] = 5,
+    salt: Annotated[str, typer.Option(help=f"Sabit salt (yoksa {anon_mod.SALT_ENV_VAR})")] = "",
+    mapping_out: Annotated[
+        Path | None, typer.Option("--mapping-out", help="Eşleme tablosu (ASLA commit etmeyin)")
+    ] = None,
+    suppress: Annotated[
+        bool, typer.Option("--suppress", help="k altında kalan satırları sil")
+    ] = False,
+) -> None:
+    """Sonuç CSV'sini yayınlanabilir anonim sürüme çevir."""
+    import pandas as pd
+
+    if not input_path.exists():
+        console.print(f"[red]Bulunamadı:[/red] {input_path}")
+        raise typer.Exit(1)
+
+    df = pd.read_csv(input_path)
+    resolved_salt, source = anon_mod.resolve_salt(salt or None)
+
+    anonymous, mapping, report = anon_mod.anonymise(
+        df, salt=resolved_salt, salt_source=source, k=k, suppress=suppress
+    )
+    anon_mod.write_outputs(anonymous, mapping, out, mapping_out)
+
+    console.print(f"\n[bold cyan]Anonimleştirme raporu[/bold cyan]  {input_path} → {out}")
+    for line in report.lines():
+        console.print("  " + line)
+
+    if source.startswith("rastgele"):
+        console.print(
+            f"\n[yellow]Not:[/yellow] salt rastgele üretildi, bu çalıştırmaya özel. "
+            f"Takma adların raporlar arasında sabit kalması için "
+            f"[cyan]{anon_mod.SALT_ENV_VAR}[/cyan] ortam değişkenini ayarlayın."
+        )
+    if mapping_out:
+        console.print(
+            f"[yellow]Uyarı:[/yellow] {mapping_out} anonimleştirmeyi geri alır. "
+            f"Commit etmeyin (.gitignore kapsıyor)."
+        )
+    if report.unresolved_groups:
+        console.print(
+            f"\n[bold red]ANONİM DEĞİL:[/bold red] {report.unresolved_groups} satır k={k} "
+            f"eşiğinin altında kaldı. Nitelik kombinasyonları veri setinde tek olduğu için "
+            f"isim silinmiş olsa da marka tanınabilir.\n"
+            f"Bu dosyayı olduğu gibi yayımlamayın. Ya [cyan]--suppress[/cyan] ile o satırları "
+            f"silin, ya [cyan]--k[/cyan] değerini düşürün, ya da veri setini genişletin."
+        )
+
+
+if __name__ == "__main__":
+    app()

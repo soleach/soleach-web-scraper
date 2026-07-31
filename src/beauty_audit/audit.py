@@ -1,0 +1,450 @@
+"""Per-brand audit: fetch, detect, flatten into one record.
+
+Output is one flat dict per brand, written as JSON Lines. Flat because the
+result has to survive a trip through a spreadsheet, and JSONL because it is
+append-only: a run that dies at brand 140 of 200 keeps everything it collected,
+and re-running skips what the HTTP cache already holds.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import Callable
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+from .brands import Brand
+from .config import CrawlConfig
+from .detect import ai_crawlers, page, platform
+from .discover import discover
+from .fetch import Fetcher, Response
+
+SCHEMA_VERSION = 1
+
+# Bots reported as individual columns. The rest stay aggregated in the counts,
+# so the CSV does not grow a column per crawler.
+HEADLINE_BOTS = [
+    "GPTBot",
+    "OAI-SearchBot",
+    "ChatGPT-User",
+    "ClaudeBot",
+    "Claude-User",
+    "PerplexityBot",
+    "Google-Extended",
+    "CCBot",
+    "Bytespider",
+    "Googlebot",
+]
+
+
+async def audit_brand(fetcher: Fetcher, brand: Brand) -> dict[str, Any]:
+    record: dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "audited_at": datetime.now(UTC).isoformat(timespec="seconds"),
+        "brand_name": brand.name,
+        "domain": brand.domain,
+        "segment": brand.segment,
+    }
+
+    # --- homepage --------------------------------------------------------
+    home = await fetcher.get(brand.start_url, brand.domain)
+    record |= _reachability(home, brand)
+
+    if not home.ok:
+        record["audit_status"] = "unreachable"
+        # Still record the robots policy: a site can be down while robots.txt,
+        # served from a CDN edge, answers fine.
+        robots_info, _ = await fetcher.robots(brand.domain)
+        record |= _ai_policy_fields(robots_info, home.headers, brand)
+        record |= _empty_page_fields("home")
+        record |= _empty_page_fields("category")
+        record |= _empty_page_fields("product")
+        record |= {
+            "product_url": None,
+            "product_verified": False,
+            "product_attempts": 0,
+            "product_commerce_signals": None,
+            "product_price_count": None,
+        }
+        record |= _empty_discovery_fields()
+        return record
+
+    record["audit_status"] = "ok"
+
+    # --- robots.txt + AI crawler policy ---------------------------------
+    robots_info, _ = await fetcher.robots(brand.domain)
+    record |= _ai_policy_fields(robots_info, home.headers, brand)
+
+    # --- llms.txt --------------------------------------------------------
+    record |= await _llms_txt_fields(fetcher, brand)
+
+    # --- platform fingerprint -------------------------------------------
+    platform_info = platform.detect(home.text, home.headers)
+    record["platform"] = platform_info.label
+    record["platform_category"] = platform_info.category
+    record["platform_all_matches"] = "|".join(platform_info.all_matches)
+    record["platform_is_turkish"] = platform_info.is_turkish_platform
+    record["framework"] = platform_info.framework
+    record["generator_meta"] = platform_info.generator_meta
+
+    # --- homepage content ------------------------------------------------
+    record |= _page_fields("home", home, brand.domain)
+
+    # --- category + product pages ----------------------------------------
+    found = await discover(
+        fetcher,
+        brand.domain,
+        robots_sitemaps=robots_info.sitemaps,
+        home_html=home.text,
+        home_final_url=home.final_url,
+    )
+    record["sitemap_reachable"] = found.sitemap_reachable
+    record["sitemap_url_count"] = found.sitemap_url_count
+    record["sitemap_in_robots"] = len(robots_info.sitemaps) > 0
+    record["discovery_source"] = found.source
+    record["product_discovery"] = found.product_source
+    record["category_discovery"] = found.category_source
+    record["category_url"] = found.category_url
+
+    # --- category page ----------------------------------------------------
+    if found.category_url is None:
+        record |= _empty_page_fields("category")
+    else:
+        response = await fetcher.get(found.category_url, brand.domain)
+        if response.ok:
+            record |= _page_fields("category", response, brand.domain)
+        else:
+            record |= _empty_page_fields("category")
+            record["category_status"] = response.status
+            record["category_error"] = response.error
+
+    # --- product page -----------------------------------------------------
+    record |= await _product_fields(fetcher, brand, found.product_candidates)
+    return record
+
+
+async def _product_fields(
+    fetcher: Fetcher, brand: Brand, candidates: list[str]
+) -> dict[str, Any]:
+    """Try candidates until one behaves like a product page.
+
+    Verification deliberately uses commerce UI signals (cart button, price,
+    quantity field) and never structured data. Selecting on `Product` markup
+    would guarantee that every page we measure has `Product` markup, which is
+    the metric — the study would report ~100% and mean nothing.
+
+    When nothing verifies we keep the first candidate and mark it unverified,
+    rather than silently dropping the brand. Analyses that need a clean
+    denominator can filter on `product_verified`.
+    """
+    if not candidates:
+        fields = _empty_page_fields("product")
+        fields |= {
+            "product_url": None,
+            "product_verified": False,
+            "product_attempts": 0,
+            "product_commerce_signals": None,
+            "product_price_count": None,
+        }
+        return fields
+
+    first: tuple[Response, str, int, int] | None = None
+
+    for attempt, url in enumerate(candidates, 1):
+        response = await fetcher.get(url, brand.domain)
+        if not response.ok:
+            continue
+        verdict, signals, prices = page.looks_like_product_page(response.text)
+        if first is None:
+            first = (response, url, signals, prices)
+
+        if verdict:
+            fields = _page_fields("product", response, brand.domain)
+            fields |= {
+                "product_url": url,
+                "product_verified": True,
+                "product_attempts": attempt,
+                "product_commerce_signals": signals,
+                "product_price_count": prices,
+            }
+            return fields
+
+    if first is not None:
+        response, url, signals, prices = first
+        fields = _page_fields("product", response, brand.domain)
+        fields |= {
+            "product_url": url,
+            "product_verified": False,
+            "product_attempts": len(candidates),
+            "product_commerce_signals": signals,
+            "product_price_count": prices,
+        }
+        return fields
+
+    fields = _empty_page_fields("product")
+    fields |= {
+        "product_url": candidates[0],
+        "product_verified": False,
+        "product_attempts": len(candidates),
+        "product_commerce_signals": None,
+        "product_price_count": None,
+    }
+    return fields
+
+
+# ---------------------------------------------------------------- sections
+
+
+def _reachability(home: Response, brand: Brand) -> dict[str, Any]:
+    final_host = ""
+    if home.final_url:
+        from urllib.parse import urlsplit
+
+        final_host = (urlsplit(home.final_url).hostname or "").lower()
+
+    return {
+        "home_status": home.status,
+        "home_error": home.error,
+        "home_final_url": home.final_url,
+        "home_redirected": bool(home.final_url) and home.final_url != brand.start_url,
+        "home_redirected_offsite": bool(final_host) and brand.domain not in final_host,
+        "home_elapsed_ms": home.elapsed_ms,
+        "home_bytes": home.body_bytes,
+        "https_ok": home.ok and home.final_url.startswith("https://"),
+        "hsts": "strict-transport-security" in home.headers,
+        "server_header": home.headers.get("server"),
+        "encoding_used": home.encoding_used,
+        "encoding_mismatch": home.encoding_mismatch,
+        "from_cache": home.from_cache,
+    }
+
+
+def _ai_policy_fields(robots_info, home_headers: dict[str, str], brand: Brand) -> dict[str, Any]:
+    policy = ai_crawlers.detect(
+        robots_raw=robots_info.raw,
+        robots_found=robots_info.fetched,
+        robots_status=robots_info.status,
+        home_headers=home_headers,
+        site_root=brand.start_url,
+    )
+
+    fields: dict[str, Any] = {
+        "robots_found": policy.robots_found,
+        "robots_status": policy.robots_status,
+        "robots_bytes": policy.robots_bytes,
+        "robots_crawl_delay": robots_info.crawl_delay,
+        "robots_sitemap_count": len(robots_info.sitemaps),
+        "ai_policy": policy.policy_label,
+        "ai_mentions_bots": policy.mentions_ai_bots,
+        "ai_named_bots": "|".join(policy.named_bots),
+        "ai_retrieval_allowed": policy.retrieval_allowed,
+        "ai_retrieval_total": len(ai_crawlers.RETRIEVAL_BOTS),
+        "ai_training_allowed": policy.training_allowed,
+        "ai_training_total": len(ai_crawlers.TRAINING_BOTS),
+        "ai_blocks_any_retrieval": policy.blocks_any_retrieval,
+        "ai_blocks_all_retrieval": policy.blocks_all_retrieval,
+        "ai_blocks_any_training": policy.blocks_any_training,
+        "search_bots_allowed": policy.search_allowed,
+        "wildcard_disallow_all": policy.has_wildcard_disallow_all,
+        "cdn": policy.cdn,
+        # robots.txt cannot show firewall rules. When a CDN is in front and the
+        # site expresses no AI policy, "allowed" is an assumption, not a fact.
+        "waf_opacity_risk": bool(policy.cdn) and not policy.mentions_ai_bots,
+    }
+    for bot in HEADLINE_BOTS:
+        fields[f"bot_{bot.replace('-', '_').lower()}_allowed"] = policy.per_bot.get(bot, True)
+    return fields
+
+
+# A file containing just "# LLMs.txt" is a placeholder, not an answer-engine
+# strategy. Counting it the same as a real one overstates adoption, which is
+# the headline number here, so anything below this is reported separately.
+LLMS_TXT_USEFUL_BYTES = 200
+
+
+async def _llms_txt_fields(fetcher: Fetcher, brand: Brand) -> dict[str, Any]:
+    fields: dict[str, Any] = {}
+    for name, key in (("llms.txt", "llms_txt"), ("llms-full.txt", "llms_full_txt")):
+        response = await fetcher.get(f"https://{brand.domain}/{name}", brand.domain)
+        # Many sites answer 200 with an HTML 404 page. Require it to look like
+        # text, not markup.
+        looks_like_text = response.ok and "<html" not in response.text[:2000].lower()
+        present = bool(looks_like_text and response.text.strip())
+        size = response.body_bytes if looks_like_text else 0
+        fields[f"{key}_present"] = present
+        fields[f"{key}_bytes"] = size
+        fields[f"{key}_useful"] = present and size >= LLMS_TXT_USEFUL_BYTES
+    return fields
+
+
+def _page_fields(label: str, response: Response, domain: str) -> dict[str, Any]:
+    seo = page.parse_seo(response.text, domain)
+    sd = page.parse_structured_data(response.text)
+
+    fields = {
+        f"{label}_status": response.status,
+        f"{label}_error": None,
+        f"{label}_bytes": response.body_bytes,
+        f"{label}_elapsed_ms": response.elapsed_ms,
+        f"{label}_title": seo.title,
+        f"{label}_title_len": seo.title_length,
+        f"{label}_desc_len": seo.meta_description_length,
+        f"{label}_has_canonical": seo.canonical is not None,
+        f"{label}_lang": seo.lang,
+        f"{label}_hreflang_count": seo.hreflang_count,
+        f"{label}_has_viewport": seo.has_viewport,
+        f"{label}_og_tags": seo.og_tags,
+        f"{label}_h1_count": seo.h1_count,
+        f"{label}_noindex": seo.noindex,
+        f"{label}_word_count": seo.word_count,
+        f"{label}_internal_links": seo.internal_links,
+        f"{label}_jsonld_blocks": sd.jsonld_blocks,
+        f"{label}_jsonld_invalid": sd.jsonld_invalid,
+        f"{label}_schema_types": "|".join(sd.types),
+        f"{label}_has_organization": sd.has_organization,
+        f"{label}_has_breadcrumb": sd.has_breadcrumb,
+        f"{label}_has_faq": sd.has_faq,
+        f"{label}_has_product": sd.has_product,
+    }
+    if label == "product":
+        fields |= {
+            "product_has_offers": sd.product_has_offers,
+            "product_has_price": sd.product_has_price,
+            "product_has_availability": sd.product_has_availability,
+            "product_has_rating": sd.product_has_rating,
+            "product_has_brand": sd.product_has_brand,
+            "product_schema_completeness": sd.product_completeness,
+        }
+    return fields
+
+
+def _empty_page_fields(label: str) -> dict[str, Any]:
+    fields: dict[str, Any] = {
+        f"{label}_status": None,
+        f"{label}_error": "not_fetched",
+        f"{label}_bytes": None,
+        f"{label}_elapsed_ms": None,
+        f"{label}_title": None,
+        f"{label}_title_len": None,
+        f"{label}_desc_len": None,
+        f"{label}_has_canonical": None,
+        f"{label}_lang": None,
+        f"{label}_hreflang_count": None,
+        f"{label}_has_viewport": None,
+        f"{label}_og_tags": None,
+        f"{label}_h1_count": None,
+        f"{label}_noindex": None,
+        f"{label}_word_count": None,
+        f"{label}_internal_links": None,
+        f"{label}_jsonld_blocks": None,
+        f"{label}_jsonld_invalid": None,
+        f"{label}_schema_types": None,
+        f"{label}_has_organization": None,
+        f"{label}_has_breadcrumb": None,
+        f"{label}_has_faq": None,
+        f"{label}_has_product": None,
+    }
+    if label == "product":
+        fields |= {
+            "product_has_offers": None,
+            "product_has_price": None,
+            "product_has_availability": None,
+            "product_has_rating": None,
+            "product_has_brand": None,
+            "product_schema_completeness": None,
+        }
+    return fields
+
+
+def _empty_discovery_fields() -> dict[str, Any]:
+    return {
+        "sitemap_reachable": False,
+        "sitemap_url_count": 0,
+        "sitemap_in_robots": False,
+        "discovery_source": "none",
+        "product_discovery": "none",
+        "category_discovery": "none",
+        "category_url": None,
+        "product_url": None,
+        "llms_txt_present": False,
+        "llms_txt_bytes": 0,
+        "llms_txt_useful": False,
+        "llms_full_txt_present": False,
+        "llms_full_txt_bytes": 0,
+        "llms_full_txt_useful": False,
+        "platform": "Bilinmiyor",
+        "platform_category": None,
+        "platform_all_matches": "",
+        "platform_is_turkish": False,
+        "framework": None,
+        "generator_meta": None,
+    }
+
+
+# ------------------------------------------------------------------- runner
+
+
+async def run_audit(
+    brands: list[Brand],
+    config: CrawlConfig,
+    out_path: Path,
+    *,
+    on_done: Callable[[Brand, dict[str, Any], int], None] | None = None,
+    resume: bool = True,
+) -> list[dict[str, Any]]:
+    """Audit every brand, appending each result to `out_path` as it lands."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+
+    already: dict[str, dict[str, Any]] = {}
+    if resume and out_path.exists():
+        for line in out_path.read_text(encoding="utf-8").splitlines():
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            already[record.get("domain", "")] = record
+
+    todo = [b for b in brands if b.domain not in already]
+    results: list[dict[str, Any]] = [already[b.domain] for b in brands if b.domain in already]
+
+    if not todo:
+        return results
+
+    completed = len(results)
+    lock = asyncio.Lock()
+
+    async with Fetcher(config) as fetcher:
+        # Per-domain pacing lives in Fetcher; here we just bound how many
+        # brands are in flight so slow sites do not stall the whole run.
+        gate = asyncio.Semaphore(config.concurrency)
+
+        async def worker(brand: Brand) -> None:
+            nonlocal completed
+            async with gate:
+                try:
+                    record = await audit_brand(fetcher, brand)
+                except Exception as exc:  # one bad site must not kill the run
+                    record = {
+                        "schema_version": SCHEMA_VERSION,
+                        "audited_at": datetime.now(UTC).isoformat(timespec="seconds"),
+                        "brand_name": brand.name,
+                        "domain": brand.domain,
+                        "segment": brand.segment,
+                        "audit_status": "error",
+                        "home_error": f"{type(exc).__name__}: {exc}",
+                    }
+            async with lock:
+                results.append(record)
+                completed += 1
+                with out_path.open("a", encoding="utf-8") as fh:
+                    fh.write(json.dumps(record, ensure_ascii=False) + "\n")
+                if on_done:
+                    on_done(brand, record, completed)
+
+        await asyncio.gather(*(worker(b) for b in todo))
+
+    return results

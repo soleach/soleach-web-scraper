@@ -1,0 +1,62 @@
+# Türkiye Güzellik Markaları — Tarama Listesi
+# ============================================
+#
+# NASIL DÜZENLENİR
+#   Bir satır = bir marka. Boş satırlar ve # ile başlayan satırlar atlanır.
+#   Tarayıcıdan kopyaladığınız tam URL'yi olduğu gibi yapıştırabilirsiniz:
+#   https://www.ornek.com.tr/kampanyalar  ->  ornek.com.tr
+#
+#   Segment vermek için "## Segment Adı" başlığı açın; altındaki tüm markalar
+#   o segmente atanır. Segmentler rapordaki kırılım tablolarını üretir.
+#
+#   İsim yazmak zorunlu değil. Yazmazsanız alan adından türetilir.
+#   Yazmak isterseniz:  alanadi.com | Görünen İsim
+#
+#   Değişiklikten sonra kontrol edin:
+#     uv run beauty-audit validate
+#
+# ÖRNEKLEME NOTU
+#   Bu liste "GEO'yu iyi yapan markalar"dan seçilmedi — öyle seçilseydi seçim
+#   yanlılığı oluşur, sonuç anlamsızlaşırdı. Ölçüt pazarda ağırlık: bilinirlik,
+#   perakende varlığı, kategori temsili. Bulgunun tamamı zaten "bu ölçekteki
+#   markalar bile yapmıyor" olduğu için doğru evren budur.
+#
+#   Aşağıdaki 20 marka bir PİLOT listedir. Her alan adı elle doğrulandı:
+#   siteye istek atıldı, sayfa başlığı okundu, gerçekten güzellik/kişisel bakım
+#   markası olduğu teyit edildi. (Bu kontrol bir eleme yaptı: tahminle
+#   üretilen adayların yarısından fazlası ya mevcut değildi ya da alakasız
+#   çıktı — ipek.com.tr örneğin hayvan yemi firması.)
+#
+#   Tam çalışma için bu liste 150-250 markaya genişletilmeli.
+
+
+## Yerli Üretici
+farmasi.com.tr        | Farmasi
+flormar.com.tr        | Flormar
+goldenrose.com.tr     | Golden Rose
+hunca.com.tr          | Hunca
+procsin.com           | PROCSIN
+selin.com.tr          | Selin
+
+
+## Global Marka — TR Sitesi
+maybelline.com.tr     | Maybelline
+nivea.com.tr          | NIVEA
+bioderma.com.tr       | Bioderma
+laroche-posay.com.tr  | La Roche-Posay
+cerave.com.tr         | CeraVe
+vichy.com.tr          | Vichy
+clinique.com.tr       | Clinique
+oriflame.com.tr       | Oriflame
+
+
+## Perakende & Parfümeri
+gratis.com            | Gratis
+rossmann.com.tr       | Rossmann
+sevil.com.tr          | Sevil Parfümeri
+cosmetica.com.tr      | Cosmetica
+watsons.com.tr        | Watsons   # kimliğini bildiren tarayıcıya 403 dönüyor
+
+
+## D2C / Global Dijital
+theordinary.com       | The Ordinary

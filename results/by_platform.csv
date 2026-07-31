@@ -1,0 +1,9 @@
+platform,marka_sayisi,cevap_motoru_engel_%,llms_txt_%,organization_schema_%,product_schema_%,canonical_%
+Bilinmiyor,9,0.0,22.2,66.7,25.0,88.9
+Drupal,2,0.0,0.0,50.0,0.0,100.0
+Magento,2,0.0,50.0,100.0,0.0,50.0
+WordPress,2,0.0,0.0,0.0,0.0,100.0
+Salesforce Commerce,1,0.0,0.0,0.0,100.0,100.0
+T-Soft,1,0.0,100.0,100.0,0.0,100.0
+Webflow,1,0.0,0.0,0.0,100.0,100.0
+ikas,1,0.0,0.0,100.0,100.0,100.0
