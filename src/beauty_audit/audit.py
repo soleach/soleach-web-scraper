@@ -158,6 +158,12 @@ async def _tracking_fields(
     fields["browser_status"] = home.status
     fields["browser_error"] = home.error
     fields["browser_ms"] = home.duration_ms
+    # Refused the browser while serving the same crawler over plain HTTP. The
+    # giveaway is Chromium's `sec-ch-ua: "HeadlessChrome"` header, which it
+    # sends regardless of the User-Agent we set. Recorded as a finding, not
+    # worked around: retrying such a site in headful mode would be evasion, and
+    # would also make the dataset a mix of two measurement modes.
+    fields["browser_blocked"] = home.status in (401, 403, 429)
 
     if not home.ok:
         return fields
@@ -456,6 +462,7 @@ def _empty_tracking_fields() -> dict[str, Any]:
         "browser_status": None,
         "browser_error": None,
         "browser_ms": None,
+        "browser_blocked": None,
         "px_meta_pixel": None,
         "px_meta_pixel_script": None,
         "px_meta_pixel_count": None,

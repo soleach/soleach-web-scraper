@@ -185,6 +185,12 @@ def summarise(df: pd.DataFrame) -> dict[str, list[Stat]]:
             Stat("Tarayıcıda render edilebilen site", len(rendered), len(reachable),
                  "← aşağıdaki oranların paydası"),
         ]
+        if "browser_blocked" in reachable:
+            tags.append(
+                _share(reachable, reachable["browser_blocked"].fillna(False),
+                       "HTTP'de açık, tarayıcıya kapalı",
+                       "← headless imzası engelleniyor; aşılmadı")
+            )
         verdicts = rendered["px_verdict"]
         tags += [
             Stat("Onay öncesi pazarlama etiketi tetikliyor",
