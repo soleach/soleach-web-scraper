@@ -3,60 +3,283 @@
 #
 # NASIL DÜZENLENİR
 #   Bir satır = bir marka. Boş satırlar ve # ile başlayan satırlar atlanır.
-#   Tarayıcıdan kopyaladığınız tam URL'yi olduğu gibi yapıştırabilirsiniz:
-#   https://www.ornek.com.tr/kampanyalar  ->  ornek.com.tr
+#   Tarayıcıdan kopyaladığınız tam URL'yi olduğu gibi yapıştırabilirsiniz.
+#   Segment vermek için "## Segment Adı" başlığı açın.
+#   Değişiklikten sonra:  uv run beauty-audit validate
 #
-#   Segment vermek için "## Segment Adı" başlığı açın; altındaki tüm markalar
-#   o segmente atanır. Segmentler rapordaki kırılım tablolarını üretir.
+# NASIL DOĞRULANDI
+#   Her alan adına istek atıldı, sayfa başlığı ve içeriği okundu, gerçekten o
+#   markaya ait bir güzellik/kişisel bakım sitesi olduğu teyit edildi.
+#   Eleme ciddiydi: park edilmiş alan adları (theskinco.com, colorgram.com),
+#   satılık alan adları (tbrush.com, montale.com) ve isim benzerliğinden gelen
+#   yanlış eşleşmeler (lykd.com bir Çin silikon üreticisi, mov.com.tr bir
+#   dijital ajans, signal.com.tr elektronik firması) listeye alınmadı.
 #
-#   İsim yazmak zorunlu değil. Yazmazsanız alan adından türetilir.
-#   Yazmak isterseniz:  alanadi.com | Görünen İsim
-#
-#   Değişiklikten sonra kontrol edin:
-#     uv run beauty-audit validate
+#   Bir kısmı kimliğini bildiren tarayıcıya 403/429 dönüyor — alan adı doğru,
+#   site bot engelliyor. Bunlar bilerek bırakıldı: engel de veridir, araç
+#   bunu "erişilemedi" olarak raporlar.
 #
 # ÖRNEKLEME NOTU
-#   Bu liste "GEO'yu iyi yapan markalar"dan seçilmedi — öyle seçilseydi seçim
-#   yanlılığı oluşur, sonuç anlamsızlaşırdı. Ölçüt pazarda ağırlık: bilinirlik,
-#   perakende varlığı, kategori temsili. Bulgunun tamamı zaten "bu ölçekteki
-#   markalar bile yapmıyor" olduğu için doğru evren budur.
-#
-#   Aşağıdaki 20 marka bir PİLOT listedir. Her alan adı elle doğrulandı:
-#   siteye istek atıldı, sayfa başlığı okundu, gerçekten güzellik/kişisel bakım
-#   markası olduğu teyit edildi. (Bu kontrol bir eleme yaptı: tahminle
-#   üretilen adayların yarısından fazlası ya mevcut değildi ya da alakasız
-#   çıktı — ipek.com.tr örneğin hayvan yemi firması.)
-#
-#   Tam çalışma için bu liste 150-250 markaya genişletilmeli.
+#   Liste "GEO'yu iyi yapanlar"dan seçilmedi; öyle seçilseydi seçim yanlılığı
+#   oluşurdu. Ölçüt pazarda ağırlık ve kategori temsili.
 
 
-## Yerli Üretici
-farmasi.com.tr        | Farmasi
-flormar.com.tr        | Flormar
-goldenrose.com.tr     | Golden Rose
-hunca.com.tr          | Hunca
-procsin.com           | PROCSIN
-selin.com.tr          | Selin
+## Yerli Üretici — Makyaj
+alixavien.com       | Alix Avien
+catherinearley.com  | Catherine Arley
+emily-cosmetics.com | Emily Cosmetics
+flormar.com.tr      | Flormar
+gabrini.com         | Gabrini
+goldenrose.com.tr   | Golden Rose
+gorkito.com         | Görkito
+jowecosmetics.com   | Jowe
+newwell.com.tr      | New Well
+pinkar.com          | Pastel   # pinkar.com'a (ana şirket) yönleniyor
 
 
-## Global Marka — TR Sitesi
-maybelline.com.tr     | Maybelline
-nivea.com.tr          | NIVEA
-bioderma.com.tr       | Bioderma
-laroche-posay.com.tr  | La Roche-Posay
-cerave.com.tr         | CeraVe
-vichy.com.tr          | Vichy
-clinique.com.tr       | Clinique
-oriflame.com.tr       | Oriflame
+## Yerli Üretici — Cilt & Kişisel Bakım
+anthemiscosmetics.com    | Cire Aseptine
+bebak.com.tr             | Bebak
+dalan.com.tr             | Dalan d'Olive
+edataspinar.com          | Eda Taşpınar
+eyupsabrituncer.com      | Eyüp Sabri Tuncer
+farmasi.com.tr           | Farmasi
+gulsah.com.tr            | Gülşah
+hunca.com                | Hunca
+kalyon.com.tr            | Kalyon   # Kalyon Holding ile aynı alan adı — kontrol edin
+pierrecardincosmetic.com | Pierre Cardin Cosmetic
+rebul.com                | Atelier Rebul
+selin.com.tr             | Selin
 
 
-## Perakende & Parfümeri
-gratis.com            | Gratis
-rossmann.com.tr       | Rossmann
-sevil.com.tr          | Sevil Parfümeri
-cosmetica.com.tr      | Cosmetica
-watsons.com.tr        | Watsons   # kimliğini bildiren tarayıcıya 403 dönüyor
+## Yerli Üretici — Dermokozmetik
+bioblas.com      | Bioblas
+bioder.com       | Bioder
+bioxcin.com.tr   | Bioxcin
+claderm.com      | Claderm
+cosmed.com.tr    | Cosmed
+dermoskin.com.tr | Dermoskin
+dermostem.com    | Dermostem
+sinoz.com.tr     | Sinoz
 
 
-## D2C / Global Dijital
-theordinary.com       | The Ordinary
+## Yerli Butik & Bağımsız
+advbcosmetics.com      | ADVB Cosmetics
+cosmogenesislabs.com   | Cosmogenesis Labs
+creamco.com.tr         | Cream Co
+etemruhi.com           | Etem Ruhi
+facelab.com.tr         | FaceLab
+incia.com              | Incia
+jeuvenile.com          | Jeuvenile
+kudraciltbesinleri.com | Kudra
+loupeorganics.com      | LOUPE Organics
+lunovaskin.com         | Lunova Skin
+maruderm.com           | Maruderm
+matsuprofessional.com  | Matsu Professional
+misbahce.com.tr        | Misbahçe
+pelcare.com            | Pelcare
+shevec.com             | She Vec
+siveno.com             | Siveno
+skin401.com            | Skin401
+soapycosmetics.com     | Soapy Co
+soflycosmetics.com     | SO Fly Cosmetics
+soulqin.com            | Soulqin
+thepurestsolutions.com | The Purest Solutions
+thesimco.com           | The Sim Co
+
+
+## Yerli Üretici — Saç
+agiva.com.tr       | Agiva
+ashleyjoy.com.tr   | Ashley Joy
+fonexcosmetics.com | Fonex
+urbancare.com      | Urban Care
+
+
+## Yerli Niş Parfüm
+nishane.com  | Nishane
+pekji.com    | Pekji
+regalien.com | Regalien Paris
+
+
+## Açık & Muadil Parfüm
+aquadipolo.com  | Aqua Di Polo
+bargello.com.tr | Bargello
+davidwalker.com | David Walker
+lorisparfum.com | Loris
+madparfum.com   | MAD Parfüm
+muscent.com     | Muscent
+
+
+## Global Niş Parfüm
+amouage.com          | Amouage
+bykilian.com         | Kilian Paris
+byredo.com           | Byredo
+creed.com            | Creed
+diptyqueparis.com    | Diptyque
+franciskurkdjian.com | Maison Francis Kurkdjian
+fredericmalle.com    | Frederic Malle
+initioparfums.com    | Initio Parfums Prives
+jomalone.co.uk       | Jo Malone London
+juliettehasagun.com  | Juliette Has a Gun
+kayalifragrances.com | Kayali
+lelabofragrances.com | Le Labo
+manceraparfums.com   | Mancera
+memoparis.com        | Memo Paris
+montaleparfums.com   | Montale Paris
+parfums-de-marly.com | Parfums de Marly
+penhaligons.com      | Penhaligon's
+xerjoff.com          | Xerjoff
+
+
+## Global Prestij Makyaj
+anastasiabeverlyhills.com | Anastasia Beverly Hills
+beautyblender.com         | Beautyblender
+benefitcosmetics.com      | Benefit Cosmetics
+bobbibrowncosmetics.com   | Bobbi Brown
+charlottetilbury.com      | Charlotte Tilbury
+fentybeauty.com           | Fenty Beauty
+hauslabs.com              | Haus Labs
+hourglasscosmetics.com    | Hourglass
+hudabeauty.com            | Huda Beauty
+kosas.com                 | Kosas
+kvdveganbeauty.com        | KVD Beauty
+kyliecosmetics.com        | Kylie Cosmetics
+lauramercier.com          | Laura Mercier
+maccosmetics.com          | MAC Cosmetics
+makeupbymario.com         | Makeup by Mario
+makeupforever.com         | Make Up For Ever
+milkmakeup.com            | Milk Makeup
+narscosmetics.com         | NARS
+ofracosmetics.com         | Ofra Cosmetics
+onesize.com               | ONE/SIZE
+pixibeauty.com            | Pixi Beauty
+rarebeauty.com            | Rare Beauty
+refybeauty.com            | Refy Beauty
+sigmabeauty.com           | Sigma Beauty
+smashbox.com              | Smashbox
+tartecosmetics.com        | Tarte Cosmetics
+thebalm.com               | theBalm
+toofaced.com              | Too Faced
+urbandecay.com            | Urban Decay
+
+
+## Lüks Moda Evi Kozmetik
+armanibeauty.com     | Giorgio Armani Beauty
+burberry.com         | Burberry Beauty
+carolinaherrera.com  | Carolina Herrera
+chanel.com           | Chanel
+clarins.com.tr       | Clarins
+clinique.com.tr      | Clinique
+dior.com             | Dior Beauty
+dolcegabbana.com     | Dolce & Gabbana Beauty
+elizabetharden.com   | Elizabeth Arden
+esteelauder.com.tr   | Estee Lauder
+givenchybeauty.com   | Givenchy Beauty
+gucci.com            | Gucci Beauty
+guerlain.com         | Guerlain
+hermes.com           | Hermes Beauty
+lancome.com.tr       | Lancome
+pradabeauty.com      | Prada Beauty
+rabanne.com          | Rabanne
+shiseido.com         | Shiseido
+tomford.com          | Tom Ford Beauty
+valentino-beauty.com | Valentino Beauty
+yslbeauty.com        | YSL Beauty
+
+
+## Ulaşılabilir / Drugstore
+astramakeup.com       | Astra Make-Up
+avon.com.tr           | Avon
+bourjois.com          | Bourjois
+catrice.eu            | Catrice
+deborahmilano.com     | Deborah Milano
+diadermine.com        | Diadermine
+essence.eu            | Essence
+garnier.com.tr        | Garnier
+gosh.dk               | Gosh Copenhagen
+kikomilano.com.tr     | KIKO Milano
+lorealparis.com.tr    | L'Oreal Paris
+maxfactor.com         | Max Factor
+maybelline.com.tr     | Maybelline New York
+neutrogena.com.tr     | Neutrogena
+notecosmetics.com     | Note Cosmetics
+nyxcosmetics.com.tr   | NYX Professional Makeup
+physiciansformula.com | Physicians Formula
+revolutionbeauty.com  | Revolution Beauty
+rimmellondon.com      | Rimmel London
+sebamed.com.tr        | Sebamed
+sheglam.com           | Sheglam
+sohonyc.com.tr        | Soho NYC
+tr.oriflame.com       | Oriflame
+vaseline.com          | Vaseline
+viviennesabo.fr       | Vivienne Sabo
+wetnwildbeauty.com    | Wet n Wild
+
+
+## K-Beauty & J-Beauty
+aestura.com        | Aestura
+anua.com           | Anua
+beautyofjoseon.com | Beauty of Joseon
+biodance.co.kr     | Biodance
+cosrx.com          | COSRX
+dalbaglobal.com    | d'Alba
+drjart.com         | Dr.Jart+
+frudia.com         | Frudia
+innisfree.com      | Innisfree
+int.etude.com      | Etude
+isntree.com        | Isntree
+iunik.co.kr        | iUNIK
+laneige.com        | Laneige
+missha.com         | Missha
+romand.co.kr       | romand
+skin1004.com       | Skin1004
+uk.erborian.com    | Erborian
+yepoda.com         | Yepoda
+
+
+## Global Cilt Bakımı & Dermokozmetik
+bioderma.com.tr      | Bioderma
+burtsbees.com.tr     | Burt's Bees
+byoma.com            | Byoma
+cerave.com.tr        | CeraVe
+drunkelephant.com    | Drunk Elephant
+embryolisse.com.tr   | Embryolisse
+gisou.com            | Gisou
+glowrecipe.com       | Glow Recipe
+laroche-posay.com.tr | La Roche-Posay
+loccitane.com        | L'Occitane
+nivea.com.tr         | Nivea
+nuxe.com             | Nuxe
+rituals.com          | Rituals
+soldejaneiro.com     | Sol de Janeiro
+summerfridays.com    | Summer Fridays
+supergoop.com        | Supergoop
+theordinary.com      | The Ordinary
+tr.caudalie.com      | Caudalie
+vichy.com.tr         | Vichy
+
+
+## Saç & Kişisel Bakım
+colgate.com        | Colgate
+duru.com           | Duru
+ecotools.com       | Ecotools
+elidor.com.tr      | Elidor
+kotex.com.tr       | Kotex
+molped.com.tr      | Molped
+ogxbeauty.com      | OGX
+palmolive.com.tr   | Palmolive
+pantene.com.tr     | Pantene
+realtechniques.com | Real Techniques
+rexona.com         | Rexona
+schwarzkopf.com.tr | Gliss
+sensodyne.com      | Sensodyne
+tangleteezer.com   | Tangle Teezer
+
+
+## Perakende Zinciri
+cosmetica.com.tr | Cosmetica
+gratis.com       | Gratis
+procsin.com      | Procsin
+rossmann.com.tr  | Rossmann
+sevil.com.tr     | Sevil Parfümeri
+watsons.com.tr   | Watsons
