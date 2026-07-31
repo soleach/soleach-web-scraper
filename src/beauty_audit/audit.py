@@ -11,13 +11,15 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Callable
+from contextlib import AsyncExitStack
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from .brands import Brand
+from .browser import BrowserSession
 from .config import CrawlConfig
-from .detect import ai_crawlers, page, platform
+from .detect import ai_crawlers, page, platform, tracking
 from .discover import discover
 from .fetch import Fetcher, Response
 
@@ -39,7 +41,9 @@ HEADLINE_BOTS = [
 ]
 
 
-async def audit_brand(fetcher: Fetcher, brand: Brand) -> dict[str, Any]:
+async def audit_brand(
+    fetcher: Fetcher, brand: Brand, browser: BrowserSession | None = None
+) -> dict[str, Any]:
     record: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "audited_at": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -69,6 +73,7 @@ async def audit_brand(fetcher: Fetcher, brand: Brand) -> dict[str, Any]:
             "product_price_count": None,
         }
         record |= _empty_discovery_fields()
+        record |= _empty_tracking_fields()
         return record
 
     record["audit_status"] = "ok"
@@ -122,7 +127,95 @@ async def audit_brand(fetcher: Fetcher, brand: Brand) -> dict[str, Any]:
 
     # --- product page -----------------------------------------------------
     record |= await _product_fields(fetcher, brand, found.product_candidates)
+
+    # --- rendered page: advertising and analytics tags ---------------------
+    if browser is None:
+        record |= _empty_tracking_fields()
+    else:
+        record |= await _tracking_fields(fetcher, browser, brand, record.get("product_url"))
+
     return record
+
+
+async def _tracking_fields(
+    fetcher: Fetcher,
+    browser: BrowserSession,
+    brand: Brand,
+    product_url: str | None,
+) -> dict[str, Any]:
+    """Render the homepage (and product page) and read the tags that fire.
+
+    robots.txt is checked before navigating, exactly as for a plain fetch —
+    driving a real browser does not make a disallowed URL allowed.
+    """
+    fields = _empty_tracking_fields()
+
+    if not await fetcher.allowed(brand.start_url, brand.domain):
+        fields["browser_error"] = "robots_disallowed"
+        return fields
+
+    home = await browser.capture(brand.start_url)
+    fields["browser_status"] = home.status
+    fields["browser_error"] = home.error
+    fields["browser_ms"] = home.duration_ms
+
+    if not home.ok:
+        return fields
+
+    profile = tracking.detect(
+        home.requests, home.html, brand.domain, consent_ui_visible=home.consent_ui
+    )
+    fields |= {
+        "px_meta_pixel": profile.meta_pixel_fired,
+        "px_meta_pixel_script": profile.meta_pixel_script,
+        "px_meta_pixel_count": profile.meta_pixel_count,
+        "px_meta_events": "|".join(profile.meta_events),
+        "px_meta_event_id": profile.meta_event_id,
+        "px_meta_pixel_without_capi": profile.meta_pixel_without_capi,
+        "px_ga4": profile.ga4,
+        "px_ga4_count": profile.ga4_count,
+        "px_gtm": profile.gtm,
+        "px_gtag": profile.gtag,
+        "px_google_ads": profile.google_ads,
+        "px_consent_mode": profile.consent_mode,
+        "px_consent_mode_v2": profile.consent_mode_v2,
+        "px_consent_ad_storage": profile.consent_ad_storage,
+        "px_consent_analytics_storage": profile.consent_analytics_storage,
+        "px_cmp": profile.cmp,
+        "px_custom_banner": profile.custom_banner,
+        "px_consent_ui_visible": profile.consent_ui_visible,
+        "px_has_consent_ui": profile.has_consent_ui,
+        "px_verdict": profile.verdict,
+        "px_vendors": "|".join(profile.vendors),
+        "px_vendor_count": len(profile.vendors),
+        "px_tag_count": profile.tag_count,
+        "px_third_party_domains": profile.third_party_domains,
+        "px_total_requests": profile.total_requests,
+        "px_marketing_before_consent": profile.marketing_tags_before_consent,
+    }
+
+    # The product page is where `ViewContent` should fire. A shop running the
+    # pixel but never firing ViewContent cannot build product audiences or
+    # optimise for catalogue events, which is a more specific and more useful
+    # finding than "has a pixel".
+    if product_url and await fetcher.allowed(product_url, brand.domain):
+        product = await browser.capture(product_url)
+        fields["px_product_captured"] = product.ok
+        if product.ok:
+            product_profile = tracking.detect(
+                product.requests,
+                product.html,
+                brand.domain,
+                consent_ui_visible=product.consent_ui,
+            )
+            fields |= {
+                "px_product_meta_pixel": product_profile.meta_pixel_fired,
+                "px_product_meta_events": "|".join(product_profile.meta_events),
+                "px_product_viewcontent": "ViewContent" in product_profile.meta_events,
+                "px_product_event_id": product_profile.meta_event_id,
+            }
+
+    return fields
 
 
 async def _product_fields(
@@ -358,6 +451,45 @@ def _empty_page_fields(label: str) -> dict[str, Any]:
     return fields
 
 
+def _empty_tracking_fields() -> dict[str, Any]:
+    return {
+        "browser_status": None,
+        "browser_error": None,
+        "browser_ms": None,
+        "px_meta_pixel": None,
+        "px_meta_pixel_script": None,
+        "px_meta_pixel_count": None,
+        "px_meta_events": None,
+        "px_meta_event_id": None,
+        "px_meta_pixel_without_capi": None,
+        "px_ga4": None,
+        "px_ga4_count": None,
+        "px_gtm": None,
+        "px_gtag": None,
+        "px_google_ads": None,
+        "px_consent_mode": None,
+        "px_consent_mode_v2": None,
+        "px_consent_ad_storage": None,
+        "px_consent_analytics_storage": None,
+        "px_cmp": None,
+        "px_custom_banner": None,
+        "px_consent_ui_visible": None,
+        "px_has_consent_ui": None,
+        "px_verdict": None,
+        "px_vendors": None,
+        "px_vendor_count": None,
+        "px_tag_count": None,
+        "px_third_party_domains": None,
+        "px_total_requests": None,
+        "px_marketing_before_consent": None,
+        "px_product_captured": None,
+        "px_product_meta_pixel": None,
+        "px_product_meta_events": None,
+        "px_product_viewcontent": None,
+        "px_product_event_id": None,
+    }
+
+
 def _empty_discovery_fields() -> dict[str, Any]:
     return {
         "sitemap_reachable": False,
@@ -393,6 +525,7 @@ async def run_audit(
     *,
     on_done: Callable[[Brand, dict[str, Any], int], None] | None = None,
     resume: bool = True,
+    use_browser: bool = True,
 ) -> list[dict[str, Any]]:
     """Audit every brand, appending each result to `out_path` as it lands."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -417,7 +550,14 @@ async def run_audit(
     completed = len(results)
     lock = asyncio.Lock()
 
-    async with Fetcher(config) as fetcher:
+    async with AsyncExitStack() as stack:
+        fetcher = await stack.enter_async_context(Fetcher(config))
+        browser: BrowserSession | None = None
+        if use_browser:
+            browser = await stack.enter_async_context(
+                BrowserSession(concurrency=config.browser_concurrency)
+            )
+
         # Per-domain pacing lives in Fetcher; here we just bound how many
         # brands are in flight so slow sites do not stall the whole run.
         gate = asyncio.Semaphore(config.concurrency)
@@ -426,7 +566,7 @@ async def run_audit(
             nonlocal completed
             async with gate:
                 try:
-                    record = await audit_brand(fetcher, brand)
+                    record = await audit_brand(fetcher, brand, browser)
                 except Exception as exc:  # one bad site must not kill the run
                     record = {
                         "schema_version": SCHEMA_VERSION,

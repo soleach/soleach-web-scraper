@@ -25,6 +25,10 @@ class Stat:
         return round(100 * self.numerator / self.denominator, 1) if self.denominator else 0.0
 
     def line(self) -> str:
+        # A zero denominator means this row is a standalone figure, not a
+        # share — printing "0/0 0.0%" after it would be nonsense.
+        if not self.denominator:
+            return self.label
         base = f"{self.label:<52} {self.numerator:>4}/{self.denominator:<4} {self.pct:>5.1f}%"
         return f"{base}  {self.note}" if self.note else base
 
@@ -169,6 +173,65 @@ def summarise(df: pd.DataFrame) -> dict[str, list[Stat]]:
                    "Charset uyuşmazlığı (başlık ≠ HTML)", "← Türkçe karakterler bozuluyor")
         )
     groups["Teknik hijyen"] = tech
+
+    # --- tracking (browser phase) ------------------------------------------
+    rendered = (
+        reachable[reachable["px_verdict"].notna()]
+        if "px_verdict" in reachable
+        else reachable.iloc[0:0]
+    )
+    if not rendered.empty:
+        tags: list[Stat] = [
+            Stat("Tarayıcıda render edilebilen site", len(rendered), len(reachable),
+                 "← aşağıdaki oranların paydası"),
+        ]
+        verdicts = rendered["px_verdict"]
+        tags += [
+            Stat("Onay öncesi pazarlama etiketi tetikliyor",
+                 int((verdicts == "onay_oncesi_tetikliyor").sum()), len(rendered),
+                 "← banner var, ama etiket zaten çalışmış"),
+            Stat("Onay arayüzü yok, etiket tetikliyor",
+                 int((verdicts == "onay_ui_yok_tetikliyor").sum()), len(rendered)),
+            Stat("Onay bekliyor — etiket tutuluyor",
+                 int((verdicts == "onay_bekliyor").sum()), len(rendered),
+                 "← doğru davranış; kurulum görünmez"),
+            Stat("Hiç etiket yok", int((verdicts == "etiket_yok").sum()), len(rendered)),
+        ]
+        for column, label in (
+            ("px_gtm", "Google Tag Manager"),
+            ("px_ga4", "GA4 ölçüm isteği gönderdi"),
+            ("px_consent_mode", "  └ Consent Mode aktif"),
+            ("px_consent_mode_v2", "  └ Consent Mode v2"),
+            ("px_meta_pixel", "Meta Pixel tetikledi"),
+            ("px_meta_event_id", "  └ event_id var (CAPI deduplication)"),
+            ("px_google_ads", "Google Ads dönüşüm etiketi"),
+        ):
+            if column in rendered:
+                tags.append(_share(rendered, rendered[column].fillna(False), label))
+
+        fired = rendered[rendered["px_meta_pixel"].fillna(False)]
+        if not fired.empty:
+            tags.append(
+                Stat("Pixel'i çalışan sitelerde CAPI deduplication yok",
+                     int(fired["px_meta_pixel_without_capi"].fillna(False).sum()),
+                     len(fired), "← dönüşümler çift sayılıyor")
+            )
+
+        with_product_render = (
+            rendered[rendered["px_product_captured"].fillna(False)]
+            if "px_product_captured" in rendered
+            else rendered.iloc[0:0]
+        )
+        if not with_product_render.empty:
+            tags.append(
+                Stat("Ürün sayfasında ViewContent tetikleniyor",
+                     int(with_product_render["px_product_viewcontent"].fillna(False).sum()),
+                     len(with_product_render))
+            )
+        if "px_third_party_domains" in rendered:
+            median = rendered["px_third_party_domains"].median()
+            tags.append(Stat(f"Medyan üçüncü taraf alan adı sayısı: {median:.0f}", 0, 0))
+        groups["Ölçüm ve reklam etiketleri"] = tags
 
     return groups
 

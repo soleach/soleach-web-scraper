@@ -67,6 +67,52 @@ Lisans: **CC BY 4.0** — kullanabilirsiniz, kaynak gösterin.
 > ölçüm değil. robots.txt güvenlik duvarı kurallarını göstermez ve bu araç
 > engellenip engellenmediğini görmek için başka bir botun kimliğine bürünmez.
 
+## Ölçüm ve reklam etiketleri (tarayıcı fazı)
+
+Bu sütunlar sayfa Chromium'da render edilirken **giden network isteklerinden**
+okunur. `--no-browser` ile çalıştırılan taramalarda hepsi boştur.
+
+> **En kritik okuma notu.** `px_meta_pixel == False` "pixel yok" demek
+> **değildir**. Çerez banner'ına hiç dokunulmadığı için, onayı doğru bekleyen bir
+> site hiçbir etiket tetiklemez ve pixel'i görünmez. Bu uyumluluktur, yokluk
+> değil. Ayrım için `px_verdict` kullanın.
+
+| Sütun | Açıklama |
+|---|---|
+| `browser_status`, `browser_error`, `browser_ms` | Render sonucu |
+| `px_verdict` | Dört durumdan biri (aşağıya bakın) |
+| `px_meta_pixel` | Meta Pixel isteği gitti |
+| `px_meta_pixel_script` | `fbevents.js` yüklendi |
+| `px_meta_pixel_count` | Kaç farklı pixel kimliği (kimlikler yayımlanmaz) |
+| `px_meta_events` | Tetiklenen olaylar, `\|` ayraçlı |
+| `px_meta_event_id` | **CAPI deduplication sinyali** — `eid` parametresi var |
+| `px_meta_pixel_without_capi` | Pixel çalışıyor ama `event_id` yok → çift sayım |
+| `px_ga4`, `px_ga4_count` | GA4 ölçüm isteği ve ölçüm kimliği sayısı |
+| `px_gtm`, `px_gtag` | Tag Manager / gtag.js yüklendi |
+| `px_google_ads` | Google Ads dönüşüm etiketi |
+| `px_consent_mode`, `px_consent_mode_v2` | `gcs` / `gcd` parametresi var |
+| `px_consent_ad_storage`, `px_consent_analytics_storage` | `gcs` bayrakları |
+| `px_cmp` | Onay platformu (onetrust, didomi, usercentrics…) |
+| `px_custom_banner`, `px_consent_ui_visible` | El yapımı banner / DOM'da görünür banner |
+| `px_has_consent_ui` | Herhangi bir onay arayüzü var |
+| `px_marketing_before_consent` | Onay arayüzü varken pazarlama etiketi tetiklendi |
+| `px_vendors`, `px_vendor_count` | Diğer sağlayıcılar, `\|` ayraçlı |
+| `px_tag_count`, `px_third_party_domains`, `px_total_requests` | Hacim ölçüleri |
+| `px_product_captured` | Ürün sayfası da render edilebildi |
+| `px_product_meta_pixel`, `px_product_meta_events` | Ürün sayfasındaki pixel/olaylar |
+| `px_product_viewcontent` | **`ViewContent` tetikleniyor** |
+| `px_product_event_id` | Ürün sayfasında CAPI deduplication |
+
+`px_verdict` değerleri:
+
+- `onay_oncesi_tetikliyor` — banner var, etiket zaten çalışmış
+- `onay_ui_yok_tetikliyor` — onay arayüzü yok, etiket çalışıyor
+- `onay_bekliyor` — etiket tutuluyor; **doğru davranış**, kurulum görünmüyor
+- `etiket_yok` — ne banner ne etiket
+
+Pixel ve ölçüm kimlikleri sayım için ayrıştırılır ama **hiçbir sütunda
+yayımlanmaz**. Bulgu varlıktır; kimlik markanındır.
+
 ## Platform
 
 | Sütun | Açıklama |

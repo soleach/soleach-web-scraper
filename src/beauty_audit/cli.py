@@ -63,6 +63,14 @@ def audit(
     limit: Annotated[int, typer.Option(help="Sadece ilk N marka (test için)")] = 0,
     fresh: Annotated[bool, typer.Option("--fresh", help="Önbelleği ve ilerlemeyi yok say")] = False,
     cache_hours: Annotated[float, typer.Option(help="Önbellek geçerlilik süresi (saat)")] = 168.0,
+    browser: Annotated[
+        bool,
+        typer.Option(
+            "--browser/--no-browser",
+            help="Sayfaları gerçek tarayıcıda aç (pixel/GA4/consent tespiti için şart)",
+        ),
+    ] = True,
+    browser_concurrency: Annotated[int, typer.Option(help="Eşzamanlı tarayıcı sekmesi")] = 2,
 ) -> None:
     """Taramayı çalıştır. Yarıda kesilirse aynı komut kaldığı yerden devam eder."""
     try:
@@ -77,12 +85,21 @@ def audit(
     config = CrawlConfig(
         delay=delay,
         concurrency=concurrency,
+        browser_concurrency=browser_concurrency,
         cache_max_age_hours=0.0 if fresh else cache_hours,
     )
 
     console.print(f"[bold]{len(brands)}[/bold] marka taranacak")
     console.print(f"User-Agent : {USER_AGENT}")
     console.print(f"Hız        : site başına {delay}s gecikme, {concurrency} eşzamanlı site")
+    console.print(
+        "Tarayıcı   : "
+        + (
+            f"açık, {browser_concurrency} eşzamanlı sekme (çerez banner'ına dokunulmaz)"
+            if browser
+            else "[yellow]kapalı — pixel/GA4/consent ölçülmeyecek[/yellow]"
+        )
+    )
     console.print(f"Çıktı      : {out}\n")
 
     if fresh and out.exists():
@@ -93,16 +110,26 @@ def audit(
     def progress(brand, record, completed: int) -> None:
         status = record.get("audit_status")
         if status == "ok":
-            policy = record.get("ai_policy", "?")
             platform = record.get("platform", "?")
+            tags = []
+            if record.get("px_meta_pixel"):
+                tags.append("Meta" + ("+CAPI" if record.get("px_meta_event_id") else ""))
+            if record.get("px_ga4"):
+                tags.append("GA4" + ("+CM" if record.get("px_consent_mode") else ""))
+            if record.get("px_vendor_count"):
+                tags.append(f"+{record['px_vendor_count']}")
             mark = "[green]✓[/green]"
-            detail = f"{platform:<16} {policy}"
+            detail = f"{platform:<16} {record.get('ai_policy', '?'):<28} {' '.join(tags)}"
         else:
             mark = "[red]✗[/red]"
             detail = f"[red]{status}[/red] {record.get('home_error') or ''}"
         console.print(f"{mark} [{completed:>3}/{total}] {brand.domain:<32} {detail}")
 
-    results = asyncio.run(run_audit(brands, config, out, on_done=progress, resume=not fresh))
+    results = asyncio.run(
+        run_audit(
+            brands, config, out, on_done=progress, resume=not fresh, use_browser=browser
+        )
+    )
 
     ok = sum(1 for r in results if r.get("audit_status") == "ok")
     entries, megabytes = load_cache_stats(config)
@@ -144,8 +171,9 @@ def export(
 def analyze(
     input_path: Annotated[Path, typer.Option("--input", "-i")] = Path("results/audit.csv"),
     out_dir: Annotated[Path, typer.Option("--out-dir")] = Path("results"),
+    charts: Annotated[bool, typer.Option("--charts/--no-charts", help="PNG grafik üret")] = True,
 ) -> None:
-    """Özet istatistikleri hesapla ve yazdır."""
+    """Özet istatistikleri hesapla, kırılımları ve grafikleri yaz."""
     import pandas as pd
 
     if not input_path.exists():
@@ -174,6 +202,13 @@ def analyze(
         console.print("\n[bold cyan]Segment kırılımı[/bold cyan]")
         console.print(segments.to_string())
         segments.to_csv(out_dir / "by_segment.csv")
+
+    if charts:
+        from .charts import build_all
+
+        written = build_all(df, out_dir)
+        for path in written:
+            console.print(f"[green]grafik[/green] → {path}")
 
     console.print(f"\n[green]Kırılım tabloları {out_dir}/ altına yazıldı.[/green]")
 

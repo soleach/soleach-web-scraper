@@ -32,6 +32,10 @@ class CrawlConfig:
     # always 1 — we never open parallel connections to a single site.
     concurrency: int = 4
 
+    # Headless pages are far heavier than plain fetches — each one loads the
+    # whole site. Kept low so memory stays bounded on a long run.
+    browser_concurrency: int = 2
+
     timeout: float = 30.0
     max_retries: int = 2
     retry_backoff: float = 5.0

@@ -29,7 +29,47 @@ Bu ayrım aracın var oluş sebebi. Çoğu site "AI botlarını engelle" düğme
 basarken ikinci kategoriyi engellediğini bilmiyor. Ayrıca `llms.txt` /
 `llms-full.txt` varlığı da ölçülür.
 
-### 2. Yapılandırılmış veri
+### 2. Ölçüm ve reklam etiketleri
+
+Bu kısım için **gerçek tarayıcı** şart. Bugün neredeyse hiçbir site Meta Pixel'i
+HTML'ine yazmıyor; Google Tag Manager çalışma anında enjekte ediyor. Yani kesin
+olarak çalışan bir pixel, sayfanın kaynak kodunda hiç görünmüyor. Araç sayfayı
+Chromium'da açıp **giden network isteklerini** dinliyor.
+
+İki ölçüm burada "pixel var mı yok mu"dan çok daha değerli:
+
+- **CAPI deduplication.** Meta Pixel isteğinde `eid` parametresi varsa site bir
+  `event_id` üretiyor demektir; `event_id`'nin tek işlevi tarayıcı olayını
+  Conversions API ile sunucudan gönderilen aynı olayla eşleştirip tekilleştirmek.
+  Yoksa dönüşümler çift sayılıyor ve raporlanan ROAS şişkin.
+- **Consent Mode.** GA4 isteğindeki `gcs` parametresi Consent Mode'un aktif
+  olduğunu, değeri de neye izin verildiğini söylüyor. Buradaki nüans ters yönde:
+  `gcs=G100` ile atılan bir GA4 isteği **doğru** davranıştır — etiket çalıştı ama
+  depolama reddedildi.
+
+Ayrıca: GA4, Google Ads, TikTok, Pinterest, Snapchat, Criteo, RTB House, Clarity,
+Hotjar **ve Türkiye'ye özgü martech** — Insider, Related Digital, Segmentify,
+D-engage, Yandex Metrica. Ürün sayfasında `ViewContent` tetikleniyor mu ayrıca
+ölçülüyor; pixel'i olup ViewContent atmayan bir mağaza katalog kampanyası
+kuramaz.
+
+> **Çerez banner'ına dokunulmuyor.** Onay ziyaretçinin vereceği bir şey, bir
+> tarayıcı botunun değil. Bunun yan faydası şu: görülen her etiket, ziyaretçi
+> hiçbir şeyi onaylamadan **önce** çalışmış demektir.
+>
+> Bu yüzden `px_meta_pixel = False` "pixel yok" anlamına **gelmez** — düzgün
+> kurulmuş bir onay platformu olan site onay gelene kadar hiçbir şey tetiklemez,
+> yani pixel'ini göremeyiz. Bu uyumluluktur, yokluk değil. `px_verdict` sütunu bu
+> dört durumu ayırır:
+>
+> | Değer | Anlamı |
+> |---|---|
+> | `onay_oncesi_tetikliyor` | Banner var, etiket zaten çalışmış |
+> | `onay_ui_yok_tetikliyor` | Onay arayüzü yok, etiket çalışıyor |
+> | `onay_bekliyor` | Etiket tutuluyor — doğru davranış, kurulum görünmüyor |
+> | `etiket_yok` | Ne banner ne etiket |
+
+### 3. Yapılandırılmış veri
 
 JSON-LD blokları ayrıştırılır: `Organization`, `FAQPage`, `BreadcrumbList`,
 `Product`. Ürün sayfalarında **varlık değil eksiksizlik** ölçülür — `offers`,
@@ -37,7 +77,7 @@ JSON-LD blokları ayrıştırılır: `Organization`, `FAQPage`, `BreadcrumbList`
 bırakılmış `Product` işaretlemesi en yaygın durum. Parse edilemeyen bozuk
 JSON-LD blokları da ayrıca sayılır.
 
-### 3. E-ticaret altyapısı
+### 4. E-ticaret altyapısı
 
 Shopify, WooCommerce, Magento, PrestaShop **ve Türkiye'ye özgü platformlar**:
 Ticimax, İdeasoft, T-Soft, ikas, Platin Market, Projesoft, Faprika.
@@ -47,7 +87,7 @@ Ticimax, İdeasoft, T-Soft, ikas, Platin Market, Projesoft, Faprika.
 e-ticaretinin önemli bir kısmı bu platformlarda. Varsayılan SEO/işaretleme
 çıktılarını Shopify ile karşılaştırmak bu çalışmanın en özgün kısmı.
 
-### 4. Teknik hijyen
+### 5. Teknik hijyen
 
 HTTPS, HSTS, canonical, viewport, `noindex` kazaları, sitemap erişilebilirliği,
 hreflang, sayfa ağırlığı, yanıt süresi.
@@ -63,6 +103,12 @@ sanal ortam, `pip install`, Python sürüm yönetimi hepsi otomatik.
 git clone https://github.com/soleach/beauty-web-audit && cd beauty-web-audit && uv sync
 ```
 
+Tarayıcı fazı için Chromium bir kez indirilmeli (~150 MB):
+
+```bash
+uv run playwright install chromium
+```
+
 ## Kullanım
 
 ```bash
@@ -76,6 +122,13 @@ uv run beauty-audit audit --limit 10
 ```bash
 uv run beauty-audit export && uv run beauty-audit analyze
 ```
+
+`analyze` özet istatistikleri yazdırır, kırılım tablolarını ve makale için üç
+grafiği (`geo.png`, `tracking.png`, `consent.png`) `results/` altına üretir.
+
+Tarayıcı fazı taramanın en yavaş kısmı. Sadece robots.txt/şema/altyapı
+ölçümleriyle yetinecekseniz `--no-browser` ile atlayabilirsiniz — ama o zaman
+pixel, GA4 ve consent ölçülmez.
 
 Tarama yarıda kesilirse **aynı komut kaldığı yerden devam eder** — tamamlanan
 markalar `out/audit.jsonl` dosyasına anında yazılır, HTTP yanıtları `.cache/`
@@ -153,8 +206,11 @@ tanımazsa çalışmanın hiçbir hükmü kalmaz.
 - **Yavaşız.** Site başına tek bağlantı, varsayılan 4 saniye gecikme, sitenin
   kendi `Crawl-delay` değeri daha uzunsa ona uyulur. 429/503 gelirse geri
   çekilinir. Tam tarama saatler sürer; sorun değil.
-- **Az istek.** Marka başına en fazla ~7 istek: ana sayfa, `robots.txt`,
-  `llms.txt`, `llms-full.txt`, sitemap, bir kategori, bir ürün sayfası.
+- **Az istek.** Marka başına ~10 HTTP isteği (ana sayfa, `robots.txt`,
+  `llms.txt`, `llms-full.txt`, sitemap'ler, bir kategori, birkaç ürün sayfası
+  adayı) ve en fazla 2 tarayıcı sayfası.
+- **Çerez banner'ına dokunulmaz.** Onay vermek ziyaretçinin işi. Bot hiçbir
+  düğmeye basmaz.
 - **Agresif önbellek.** Ayrıştırma mantığını geliştirirken canlı siteye tekrar
   gidilmez.
 - **Kişisel veri toplanmaz.** Pixel kimlikleri tespit edilir ama yayımlanmaz;
@@ -183,6 +239,7 @@ ortalamadan daha fazlasını söyler.
 | `results/audit.csv` | Düzleştirilmiş tablo |
 | `results/by_platform.csv` | Platform kırılımı |
 | `results/by_segment.csv` | Segment kırılımı |
+| `results/*.png` | Makale grafikleri |
 
 ---
 
@@ -197,14 +254,21 @@ kaynak gösterin.
 
 A reproducible audit of beauty brand websites, measuring AI crawler policy
 (separating *retrieval* bots that fetch pages at answer time from *training*
-bots), structured data completeness, e-commerce platform — including Turkish
-platforms most tools miss — and technical hygiene.
+bots), advertising and analytics tags read from real browser network traffic
+(including Meta CAPI deduplication and Google Consent Mode state), structured
+data completeness, e-commerce platform — including Turkish platforms most tools
+miss — and technical hygiene.
 
 The crawler obeys `robots.txt`, identifies itself, never impersonates another
-user agent, and is deliberately slow. A companion `anonymize` command produces a
-publishable version with salted pseudonyms, scrubbed free text and k-anonymity
-enforcement over quasi-identifiers.
+user agent, never touches a cookie banner, and is deliberately slow. Because the
+banner is never answered, every tag observed is one that fired before consent —
+and a site that correctly withholds its tags is reported as such rather than as
+having none.
+
+A companion `anonymize` command produces a publishable version with salted
+pseudonyms, scrubbed free text and k-anonymity enforcement over
+quasi-identifiers.
 
 ```bash
-uv sync && uv run beauty-audit audit --limit 10 && uv run beauty-audit export && uv run beauty-audit analyze
+uv sync && uv run playwright install chromium && uv run beauty-audit audit --limit 10 && uv run beauty-audit export && uv run beauty-audit analyze
 ```

@@ -13,7 +13,7 @@ import pytest
 
 from beauty_audit import anonymize
 from beauty_audit.brands import BrandListError, load_brands, normalise_domain
-from beauty_audit.detect import ai_crawlers, page, platform
+from beauty_audit.detect import ai_crawlers, page, platform, tracking
 from beauty_audit.discover import CATEGORY_PATTERNS, PRODUCT_PATTERNS, _pick, _usable
 from beauty_audit.fetch import decode_body
 
@@ -415,3 +415,116 @@ def test_free_text_scrubbing_removes_brand_names():
     joined = " ".join(out["note"].astype(str)).lower()
     for leaked in ("flormar", "gratis", "farmasi", "nivea", "vichy"):
         assert leaked not in joined
+
+
+# ----------------------------------------------------------------- tracking
+
+
+def _requests(*urls: str) -> list[str]:
+    return list(urls)
+
+
+def test_meta_pixel_event_id_is_read_as_capi_deduplication():
+    profile = tracking.detect(
+        _requests(
+            "https://connect.facebook.net/en_US/fbevents.js",
+            "https://www.facebook.com/tr/?id=123&ev=PageView&eid=abc-123",
+        ),
+        "",
+        "example.com",
+    )
+    assert profile.meta_pixel_script and profile.meta_pixel_fired
+    assert profile.meta_event_id is True
+    assert profile.meta_pixel_without_capi is False
+    assert profile.meta_events == ["PageView"]
+
+
+def test_pixel_without_event_id_is_flagged():
+    profile = tracking.detect(
+        _requests("https://www.facebook.com/tr/?id=123&ev=PageView"), "", "example.com"
+    )
+    assert profile.meta_pixel_fired is True
+    assert profile.meta_pixel_without_capi is True
+
+
+def test_consent_mode_state_is_read_from_gcs():
+    denied = tracking.detect(
+        _requests("https://www.google-analytics.com/g/collect?tid=G-XYZ&gcs=G100&gcd=11t1t1t1t5"),
+        "",
+        "example.com",
+    )
+    assert denied.consent_mode is True
+    assert denied.consent_mode_v2 is True
+    assert denied.consent_ad_storage is False
+    assert denied.consent_analytics_storage is False
+
+    granted = tracking.detect(
+        _requests("https://www.google-analytics.com/g/collect?tid=G-XYZ&gcs=G111"),
+        "",
+        "example.com",
+    )
+    assert granted.consent_ad_storage is True
+    assert granted.consent_analytics_storage is True
+
+
+def test_pixel_ids_are_counted_but_never_returned():
+    """The README promises identifiers are not published. Keep it true."""
+    profile = tracking.detect(
+        _requests(
+            "https://www.facebook.com/tr/?id=111111&ev=PageView",
+            "https://www.facebook.com/tr/?id=222222&ev=PageView",
+            "https://www.google-analytics.com/g/collect?tid=G-SECRET1",
+        ),
+        "",
+        "example.com",
+    )
+    assert profile.meta_pixel_count == 2
+    assert profile.ga4_count == 1
+    serialised = repr(profile)
+    for identifier in ("111111", "222222", "G-SECRET1"):
+        assert identifier not in serialised
+
+
+def test_verdict_separates_consent_gating_from_absence():
+    """`meta_pixel = False` is ambiguous; the verdict must not be."""
+    gated = tracking.detect([], "", "example.com", consent_ui_visible=True)
+    assert gated.verdict == "onay_bekliyor"
+
+    nothing = tracking.detect([], "", "example.com", consent_ui_visible=False)
+    assert nothing.verdict == "etiket_yok"
+
+    firing = tracking.detect(
+        _requests("https://www.facebook.com/tr/?id=1&ev=PageView"),
+        "",
+        "example.com",
+        consent_ui_visible=True,
+    )
+    assert firing.verdict == "onay_oncesi_tetikliyor"
+    assert firing.marketing_tags_before_consent is True
+
+    no_ui = tracking.detect(
+        _requests("https://www.facebook.com/tr/?id=1&ev=PageView"), "", "example.com"
+    )
+    assert no_ui.verdict == "onay_ui_yok_tetikliyor"
+
+
+def test_turkish_martech_is_recognised():
+    profile = tracking.detect(
+        _requests(
+            "https://api.useinsider.com/x.js",
+            "https://cdn.segmentify.com/y.js",
+            "https://mc.yandex.ru/metrika/tag.js",
+        ),
+        "",
+        "example.com",
+    )
+    assert profile.vendors == ["insider", "segmentify", "yandex_metrica"]
+
+
+def test_first_party_requests_are_not_counted_as_third_party():
+    profile = tracking.detect(
+        _requests("https://example.com/app.js", "https://cdn.other.com/x.js"),
+        "",
+        "example.com",
+    )
+    assert profile.third_party_domains == 1
