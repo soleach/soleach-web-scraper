@@ -1,6 +1,6 @@
 platform,marka_sayisi,cevap_motoru_engel_%,llms_txt_%,organization_schema_%,product_schema_%,canonical_%
-Bilinmiyor,55,0.0,18.2,47.3,45.7,72.7
-Shopify,21,0.0,100.0,71.4,38.9,100.0
+Shopify,66,0.0,97.0,66.7,63.5,100.0
+Bilinmiyor,54,0.0,16.7,44.4,42.2,72.2
 Salesforce Commerce,13,0.0,0.0,76.9,77.8,84.6
 WooCommerce,12,0.0,8.3,50.0,54.5,100.0
 Drupal,11,0.0,0.0,90.9,36.4,100.0
@@ -12,6 +12,6 @@ Wix,3,0.0,100.0,33.3,66.7,100.0
 İdeasoft,3,0.0,0.0,0.0,0.0,66.7
 Magento,2,0.0,50.0,100.0,0.0,50.0
 PrestaShop,2,0.0,0.0,100.0,,100.0
+Webflow,2,0.0,50.0,50.0,100.0,100.0
 SAP Hybris,1,0.0,100.0,0.0,,100.0
 Squarespace,1,0.0,0.0,0.0,0.0,100.0
-Webflow,1,0.0,0.0,0.0,100.0,100.0

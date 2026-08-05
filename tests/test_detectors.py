@@ -596,3 +596,26 @@ def test_showcase_site_has_no_purchase_path():
     profile = _store()
     assert profile.store_type == "vitrin"
     assert profile.sells_online is False
+
+
+def test_retailer_links_do_not_leak_dataset_brand_names():
+    """Regression: the anonymous CSV still named Watsons and Rossmann.
+
+    Both are rows in this dataset, so a `store_retailer_links` value naming
+    them re-identified those rows outright. Scrubbing had skipped the column
+    because its values were short rather than prose-like.
+    """
+    df = _frame()
+    df["store_retailer_links"] = [
+        "gratis|trendyol", "gratis", "", "trendyol", "", "nivea|gratis",
+    ]
+    out, _, _ = anonymize.anonymise(df, salt="s", salt_source="test", k=2)
+
+    assert "store_retailer_links" not in out.columns
+    assert out["store_retailer_count"].tolist() == [2, 1, 0, 1, 0, 2]
+    joined = " ".join(
+        " ".join(out[c].dropna().astype(str))
+        for c in out.columns
+        if pd.api.types.is_string_dtype(out[c])
+    ).lower()
+    assert "nivea" not in joined

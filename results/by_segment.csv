@@ -1,16 +1,16 @@
 segment,marka_sayisi,cevap_motoru_engel_%,egitim_botu_engel_%,llms_txt_%,organization_schema_%
-K-Beauty & J-Beauty,16,0.0,0.0,31.2,31.2
-Ulaşılabilir / Drugstore,15,0.0,0.0,6.7,66.7
-Global Cilt Bakımı & Dermokozmetik,14,0.0,0.0,35.7,64.3
-Global Prestij Makyaj,13,0.0,7.7,38.5,76.9
-Lüks Moda Evi Kozmetik,13,0.0,0.0,7.7,69.2
+Global Prestij Makyaj,25,0.0,4.0,68.0,68.0
+Yerli Butik & Bağımsız,22,0.0,0.0,54.5,54.5
+Ulaşılabilir / Drugstore,21,0.0,4.8,28.6,66.7
+Global Cilt Bakımı & Dermokozmetik,18,0.0,0.0,50.0,61.1
+K-Beauty & J-Beauty,18,0.0,0.0,38.9,33.3
+Global Niş Parfüm,16,0.0,0.0,56.2,75.0
+Lüks Moda Evi Kozmetik,14,0.0,0.0,14.3,71.4
 Yerli Üretici — Cilt & Kişisel Bakım,12,0.0,0.0,16.7,41.7
-Yerli Butik & Bağımsız,11,0.0,0.0,18.2,45.5
-Global Niş Parfüm,10,0.0,0.0,30.0,80.0
-Saç & Kişisel Bakım,9,0.0,0.0,22.2,55.6
+Saç & Kişisel Bakım,10,0.0,0.0,30.0,50.0
+Yerli Üretici — Dermokozmetik,8,0.0,12.5,75.0,75.0
 Yerli Üretici — Makyaj,8,0.0,0.0,50.0,50.0
-Yerli Üretici — Dermokozmetik,7,0.0,14.3,71.4,71.4
+Açık & Muadil Parfüm,5,0.0,40.0,60.0,80.0
 Perakende Zinciri,5,0.0,20.0,40.0,100.0
-Açık & Muadil Parfüm,4,0.0,50.0,50.0,75.0
 Yerli Üretici — Saç,4,0.0,0.0,25.0,25.0
 Yerli Niş Parfüm,3,0.0,0.0,33.3,66.7

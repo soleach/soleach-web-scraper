@@ -180,6 +180,12 @@ class Fetcher:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (json.JSONDecodeError, OSError):
             return None
+        # Throttling responses are never served from cache. New ones are not
+        # written, but entries left by an earlier, faster run would otherwise
+        # be replayed forever — a retry would read the old 429 and never make
+        # a request, which is exactly what defeated the first recovery pass.
+        if data.get("status") in (429, 503):
+            return None
         return Response(**data | {"from_cache": True})
 
     def _write_cache(self, response: Response) -> None:

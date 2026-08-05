@@ -50,6 +50,11 @@ DROP = [
     "generator_meta",
     "ai_named_bots",
     "platform_all_matches",
+    # Names the retailers a brand links out to — and several of those retailers
+    # (Watsons, Rossmann, Gratis) are themselves rows in this dataset, so their
+    # own rows carried their own names straight through the anonymiser. Replaced
+    # by a count, which is what the analysis actually uses.
+    "store_retailer_links",
 ]
 
 # Combinations of these can single out a brand even with names removed.
@@ -152,6 +157,15 @@ def anonymise(
     )
     out = df.copy()
 
+    # Keep the signal, lose the names.
+    if "store_retailer_links" in out.columns:
+        out["store_retailer_count"] = (
+            out["store_retailer_links"]
+            .fillna("")
+            .astype(str)
+            .map(lambda v: len([p for p in v.split("|") if p]))
+        )
+
     # --- 1. free text, before the names are removed ---------------------
     brand_terms = _brand_terms(out)
     for column in out.columns:
@@ -162,8 +176,12 @@ def anonymise(
         # object silently skipped every text column.
         if not pd.api.types.is_string_dtype(out[column]):
             continue
-        if _looks_like_free_text(out[column]):
-            out[column] = out[column].map(lambda v: _scrub(v, brand_terms))
+        # Every string column, regardless of length. Restricting this to
+        # "looks like prose" let `store_retailer_links` through with brand
+        # names intact — short values carry identity just as well as long ones.
+        scrubbed = out[column].map(lambda v: _scrub(v, brand_terms))
+        if not scrubbed.equals(out[column]):
+            out[column] = scrubbed
             report.text_columns_scrubbed.append(column)
 
     # --- 2. pseudonymise direct identifiers ------------------------------
@@ -269,13 +287,6 @@ def _brand_terms(df: pd.DataFrame) -> list[str]:
                 terms.add(stem)
     # Longest first, so "golden rose" is removed before "golden".
     return sorted(terms, key=len, reverse=True)
-
-
-def _looks_like_free_text(series: pd.Series) -> bool:
-    sample = series.dropna().astype(str).head(50)
-    if sample.empty:
-        return False
-    return bool((sample.str.len() > 25).mean() > 0.3)
 
 
 def _scrub(value: object, terms: list[str]) -> object:
