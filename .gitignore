@@ -29,3 +29,6 @@ results2/
 # results/by_*.csv and the charts are published.
 results/audit.csv
 results/*.jsonl
+
+# macOS
+.DS_Store
