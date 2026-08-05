@@ -21,3 +21,11 @@ out/
 results/*.anon.csv
 results/*.strict.csv
 results2/
+
+# Per-brand results stay local. Every field in them is a public observation, so
+# row-level publication cannot be made anonymous — anyone can run this tool
+# against a suspected brand and match the fingerprint (measured: 216 of 216 rows
+# stay unique across all columns, even with --strict). Only the aggregates in
+# results/by_*.csv and the charts are published.
+results/audit.csv
+results/*.jsonl

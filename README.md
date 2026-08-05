@@ -283,14 +283,21 @@ ortalamadan daha fazlasını söyler.
 
 ## Çıktılar
 
-| Yol | İçerik |
-|---|---|
-| `out/audit.jsonl` | Ham kayıtlar, marka başına bir satır (git dışı) |
-| `.cache/http/` | Ham HTTP yanıtları (git dışı) |
-| `results/audit.csv` | Düzleştirilmiş tablo |
-| `results/by_platform.csv` | Platform kırılımı |
-| `results/by_segment.csv` | Segment kırılımı |
-| `results/*.png` | Makale grafikleri |
+| Yol | İçerik | Depoda |
+|---|---|---|
+| `out/audit.jsonl` | Ham kayıtlar, marka başına bir satır | hayır |
+| `.cache/http/` | Ham HTTP yanıtları | hayır |
+| `results/audit.csv` | Marka bazlı düzleştirilmiş tablo | **hayır** |
+| `results/audit.anon.csv` | Takma adlı sürüm | hayır |
+| `results/by_platform.csv` | Platform kırılımı | evet |
+| `results/by_segment.csv` | Segment kırılımı | evet |
+| `results/*.png` | Makale grafikleri | evet |
+
+**Marka bazlı sonuçlar bilerek depoda değil.** Yukarıda anlatılan sebeple satır
+düzeyinde anonimlik sağlanamıyor, isimli yayın da markalara karşı adil olmayan
+bir maruziyet yaratıyor. Depo yalnızca **aracı, marka listesini ve
+toplulaştırılmış sonuçları** içerir — bu üçü çalışmayı tekrar üretmeye yeter:
+listeyi kendi makinenizde tarayıp kendi `audit.csv`'nizi üretirsiniz.
 
 ---
 
