@@ -260,6 +260,13 @@ def anonymize(
     suppress: Annotated[
         bool, typer.Option("--suppress", help="k altında kalan satırları sil")
     ] = False,
+    strict: Annotated[
+        bool,
+        typer.Option(
+            "--strict",
+            help="Parmak izi sütunlarını da sil (vendor listesi, şema tipleri, sunucu…)",
+        ),
+    ] = False,
 ) -> None:
     """Sonuç CSV'sini yayınlanabilir anonim sürüme çevir."""
     import pandas as pd
@@ -272,7 +279,7 @@ def anonymize(
     resolved_salt, source = anon_mod.resolve_salt(salt or None)
 
     anonymous, mapping, report = anon_mod.anonymise(
-        df, salt=resolved_salt, salt_source=source, k=k, suppress=suppress
+        df, salt=resolved_salt, salt_source=source, k=k, suppress=suppress, strict=strict
     )
     anon_mod.write_outputs(anonymous, mapping, out, mapping_out)
 
@@ -291,6 +298,27 @@ def anonymize(
             f"[yellow]Uyarı:[/yellow] {mapping_out} anonimleştirmeyi geri alır. "
             f"Commit etmeyin (.gitignore kapsıyor)."
         )
+    if report.unique_on_all_columns:
+        share = 100 * report.unique_on_all_columns / max(report.rows_out, 1)
+        console.print(
+            f"\n[bold red]Satır düzeyinde anonim DEĞİL.[/bold red] {report.rows_out} satırın "
+            f"{report.unique_on_all_columns}'i (%{share:.0f}) tüm sütunlar birlikte "
+            f"kullanıldığında tekil kalıyor"
+            + (" — [cyan]--strict[/cyan] açıkken bile.\n" if report.strict else ".\n")
+        )
+        console.print(
+            "Sebep yöntemsel: buradaki her alan kamuya açık bir gözlem. Birisi bu aracı "
+            "şüphelendiği markaya çalıştırıp parmak izini eşleştirebilir. "
+            f"k={report.k_target} güvencesi yalnızca beyan edilen quasi-identifier'lar için "
+            "geçerlidir, satırın tamamı için değil."
+        )
+        console.print(
+            "[bold]Yayımlayacaksanız:[/bold] satır düzeyindeki bu dosyayı değil, "
+            "[cyan]analyze[/cyan] komutunun ürettiği toplulaştırılmış çıktıyı kullanın "
+            "(results/by_platform.csv, results/by_segment.csv ve özet oranlar). "
+            "Toplulaştırılmış sonuçlar tek tek markaya geri götürülemez."
+        )
+
     if report.unresolved_groups:
         console.print(
             f"\n[bold red]ANONİM DEĞİL:[/bold red] {report.unresolved_groups} satır k={k} "

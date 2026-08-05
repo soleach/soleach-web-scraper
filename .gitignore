@@ -19,3 +19,5 @@ out/
 # Anonymisation working directory
 .secrets/
 results/*.anon.csv
+results/*.strict.csv
+results2/

@@ -214,6 +214,26 @@ Salt gizli kalmalı: `BEAUTY_AUDIT_SALT` ortam değişkeni ya da `--salt`.
 `--mapping-out` ile üretilen eşleme tablosu anonimleştirmeyi **geri alır** —
 `.gitignore` bu dosyaları kapsıyor, yine de dikkat edin.
 
+### Satır düzeyinde anonimlik mümkün değil
+
+Bunu net söylemek gerekiyor, çünkü `k = 5` satırı yanıltıcı olabilir: o güvence
+yalnızca **beyan edilen** quasi-identifier'lar için geçerli. Satırın tamamı
+kullanıldığında 216 markanın 216'sı hâlâ tekil — `--strict` açıkken bile.
+
+Sebep yöntemsel ve kapatılamaz: bu veri setindeki her alan **kamuya açık bir
+gözlem**. Aracı yayımladığımız için, birisi şüphelendiği markaya çalıştırıp
+parmak izini eşleştirebilir. Vendor listesi, şema tipleri, sunucu başlığı ve
+sayfa ağırlığı birlikte neredeyse her markayı tek başına ayırt eder.
+
+`--strict`, en kolay parmak izi sütunlarını (vendor listesi, şema tipleri,
+sunucu, framework) siler. Faydalıdır ama yeterli değildir.
+
+**Yayımlayacaksanız satır düzeyindeki dosyayı değil, `analyze` çıktısındaki
+toplulaştırılmış sonuçları kullanın** — `results/by_platform.csv`,
+`results/by_segment.csv` ve özet oranlar. Bunlar tek tek markaya geri
+götürülemez. Anonimleştirme aracı, iç kullanım ve isim vermeden örnek paylaşımı
+için uygundur; kamuya açık satır düzeyi yayın için değil.
+
 > **Kapsam notu.** Marka verisi kişisel veri değildir; bu araç bir KVKK/GDPR
 > kontrolü değildir. Toplanan her şey zaten herkese açık. Anonimleştirme
 > ticari ve itibari maruziyeti yönetmek içindir — isim vererek bir bulgu

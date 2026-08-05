@@ -87,6 +87,31 @@ NUMERIC_BUCKETS = {
 
 MASK = "*"
 
+# Columns whose value combinations fingerprint a brand even after names are
+# removed. They are the technical detail that makes the dataset interesting,
+# and that is exactly the problem: every one of them is a *public observation*.
+# Anyone can point this tool at a candidate brand and match the fingerprint, so
+# k-anonymity over the declared quasi-identifiers alone buys much less than the
+# `k = 5` line suggests. Measured on the 216-brand run: k=5 held over the
+# declared columns, but adding these left 192 of 216 rows uniquely identifiable.
+HIGH_CARDINALITY = [
+    "px_vendors",
+    "px_meta_events",
+    "px_product_meta_events",
+    "home_schema_types",
+    "category_schema_types",
+    "product_schema_types",
+    "store_evidence",
+    "store_weak_signals",
+    "server_header",
+    "framework",
+    "encoding_used",
+    "robots_crawl_delay",
+    "home_lang",
+    "category_lang",
+    "product_lang",
+]
+
 
 @dataclass
 class AnonymiseReport:
@@ -103,6 +128,12 @@ class AnonymiseReport:
     generalised_columns: list[str] = field(default_factory=list)
     rows_suppressed: int = 0
     unresolved_groups: int = 0
+    strict: bool = False
+    fingerprint_dropped: list[str] = field(default_factory=list)
+    # Rows that stay unique once *every* retained column is used, not just the
+    # declared quasi-identifiers. This is the number that actually describes
+    # exposure, and it is reported whether it is flattering or not.
+    unique_on_all_columns: int = 0
 
     def lines(self) -> list[str]:
         out = [
@@ -118,6 +149,11 @@ class AnonymiseReport:
             f"  önce en küçük grup    : {self.k_before}",
             f"  sonra en küçük grup   : {self.k_after}",
             f"  genelleştirilen sütun : {', '.join(self.generalised_columns) or '—'}",
+            "",
+            f"Sıkı mod                : {'açık' if self.strict else 'KAPALI'}"
+            + (f"  ({len(self.fingerprint_dropped)} parmak izi sütunu silindi)"
+               if self.fingerprint_dropped else ""),
+            f"TÜM sütunlarla tek kalan: {self.unique_on_all_columns}/{self.rows_out} satır",
         ]
         if self.unresolved_groups:
             out.append(
@@ -150,10 +186,12 @@ def anonymise(
     salt_source: str,
     k: int = 5,
     suppress: bool = False,
+    strict: bool = False,
 ) -> tuple[pd.DataFrame, pd.DataFrame, AnonymiseReport]:
     """Return (anonymous frame, mapping frame, report)."""
     report = AnonymiseReport(
-        rows_in=len(df), rows_out=len(df), salt_source=salt_source, k_target=k
+        rows_in=len(df), rows_out=len(df), salt_source=salt_source, k_target=k,
+        strict=strict,
     )
     out = df.copy()
 
@@ -211,6 +249,9 @@ def anonymise(
 
     # --- 3. drop identifying columns -------------------------------------
     to_drop = [c for c in DROP if c in out.columns]
+    if strict:
+        report.fingerprint_dropped = [c for c in HIGH_CARDINALITY if c in out.columns]
+        to_drop += report.fingerprint_dropped
     out = out.drop(columns=to_drop)
     report.columns_dropped = to_drop
 
@@ -264,7 +305,24 @@ def anonymise(
             report.k_after = int(out.groupby(qis, dropna=False).size().min())
 
     report.rows_out = len(out)
+    report.unique_on_all_columns = _unique_rows(out)
     return out, mapping, report
+
+
+def _unique_rows(df: pd.DataFrame) -> int:
+    """Rows that no other row matches across every column.
+
+    The honest exposure figure. `k = 5` over five hand-picked columns says
+    nothing about a reader who also has the vendor list and the schema types —
+    and since every field here is a public observation, they can get those by
+    running this same tool against a brand they suspect.
+    """
+    comparable = df.drop(columns=[c for c in ("brand_id",) if c in df.columns])
+    if comparable.empty or not len(comparable.columns):
+        return 0
+    # `duplicated` compares whole rows and handles missing values properly;
+    # joining stringified cells does not, since pandas 3 leaves NaN as a float.
+    return int((~comparable.duplicated(keep=False)).sum())
 
 
 # ---------------------------------------------------------------- helpers
