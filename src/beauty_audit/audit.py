@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 from collections.abc import Callable
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime
@@ -580,6 +581,23 @@ async def run_audit(
     """Audit every brand, appending each result to `out_path` as it lands."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
+    # A full run takes hours, which makes it very easy to start a second one in
+    # another terminal believing the first has hung. Both then append to the
+    # same file and every duplicated brand is counted twice in the results.
+    lock_path = out_path.with_suffix(out_path.suffix + ".lock")
+    if lock_path.exists():
+        try:
+            owner = int(lock_path.read_text().strip())
+            os.kill(owner, 0)
+        except (ValueError, ProcessLookupError, OSError):
+            lock_path.unlink(missing_ok=True)  # stale lock from a killed run
+        else:
+            raise RuntimeError(
+                f"{out_path} için zaten çalışan bir tarama var (PID {owner}). "
+                f"Gerçekten durduysa {lock_path} dosyasını silin."
+            )
+    lock_path.write_text(str(os.getpid()))
+
     already: dict[str, dict[str, Any]] = {}
     if resume and out_path.exists():
         for line in out_path.read_text(encoding="utf-8").splitlines():
@@ -595,6 +613,7 @@ async def run_audit(
     results: list[dict[str, Any]] = [already[b.domain] for b in brands if b.domain in already]
 
     if not todo:
+        lock_path.unlink(missing_ok=True)
         return results
 
     completed = len(results)
@@ -635,6 +654,9 @@ async def run_audit(
                 if on_done:
                     on_done(brand, record, completed)
 
-        await asyncio.gather(*(worker(b) for b in todo))
+        try:
+            await asyncio.gather(*(worker(b) for b in todo))
+        finally:
+            lock_path.unlink(missing_ok=True)
 
     return results

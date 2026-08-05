@@ -161,7 +161,26 @@ def export(
         console.print("[red]Kayıt yok.[/red]")
         raise typer.Exit(1)
 
-    df = pd.DataFrame(records).sort_values(["segment", "domain"])
+    # The JSONL is append-only, so a domain can appear more than once — a run
+    # that was restarted, or two runs writing to the same file. Keeping both
+    # would silently double-count that brand in every percentage.
+    by_domain: dict[str, dict] = {}
+    for record in records:
+        domain = record.get("domain")
+        if not domain:
+            continue
+        previous = by_domain.get(domain)
+        if previous is None or record.get("audited_at", "") >= previous.get("audited_at", ""):
+            by_domain[domain] = record
+
+    collapsed = len(records) - len(by_domain)
+    if collapsed:
+        console.print(
+            f"[yellow]{collapsed} yinelenen kayıt birleştirildi[/yellow] "
+            f"({len(records)} satır → {len(by_domain)} marka); her marka için en yeni tarama alındı."
+        )
+
+    df = pd.DataFrame(list(by_domain.values())).sort_values(["segment", "domain"])
     out.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(out, index=False)
     console.print(f"[green]{len(df)} satır × {len(df.columns)} sütun[/green] → {out}")
