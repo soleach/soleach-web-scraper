@@ -71,6 +71,12 @@ def audit(
         ),
     ] = True,
     browser_concurrency: Annotated[int, typer.Option(help="Eşzamanlı tarayıcı sekmesi")] = 2,
+    global_interval: Annotated[
+        float, typer.Option(help="Tüm siteler arası asgari istek aralığı (saniye)")
+    ] = 1.5,
+    retry_failed: Annotated[
+        bool, typer.Option("--retry-failed", help="Sadece erişilemeyen markaları yeniden dene")
+    ] = False,
 ) -> None:
     """Taramayı çalıştır. Yarıda kesilirse aynı komut kaldığı yerden devam eder."""
     try:
@@ -86,12 +92,16 @@ def audit(
         delay=delay,
         concurrency=concurrency,
         browser_concurrency=browser_concurrency,
+        global_min_interval=global_interval,
         cache_max_age_hours=0.0 if fresh else cache_hours,
     )
 
     console.print(f"[bold]{len(brands)}[/bold] marka taranacak")
     console.print(f"User-Agent : {USER_AGENT}")
-    console.print(f"Hız        : site başına {delay}s gecikme, {concurrency} eşzamanlı site")
+    console.print(
+        f"Hız        : site başına {delay}s gecikme, {concurrency} eşzamanlı site, "
+        f"genel {global_interval}s aralık"
+    )
     console.print(
         "Tarayıcı   : "
         + (
@@ -127,7 +137,13 @@ def audit(
 
     results = asyncio.run(
         run_audit(
-            brands, config, out, on_done=progress, resume=not fresh, use_browser=browser
+            brands,
+            config,
+            out,
+            on_done=progress,
+            resume=not fresh,
+            use_browser=browser,
+            retry_failed=retry_failed,
         )
     )
 

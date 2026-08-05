@@ -75,6 +75,12 @@ async def audit_brand(
         }
         record |= _empty_discovery_fields()
         record |= _empty_tracking_fields()
+        # `_empty_page_fields("home")` above blanks `home_status`/`home_error`,
+        # so the real reason has to be put back. Without this every failure
+        # reads as "not_fetched" and the most important question about the
+        # unreachable third of a run — refused us, or does not exist? — becomes
+        # unanswerable.
+        record |= _reachability(home, brand)
         return record
 
     record["audit_status"] = "ok"
@@ -577,6 +583,7 @@ async def run_audit(
     on_done: Callable[[Brand, dict[str, Any], int], None] | None = None,
     resume: bool = True,
     use_browser: bool = True,
+    retry_failed: bool = False,
 ) -> list[dict[str, Any]]:
     """Audit every brand, appending each result to `out_path` as it lands."""
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -606,6 +613,10 @@ async def run_audit(
             try:
                 record = json.loads(line)
             except json.JSONDecodeError:
+                continue
+            # A brand that came back unreachable can be retried without
+            # discarding the hours already spent on the ones that worked.
+            if retry_failed and record.get("audit_status") != "ok":
                 continue
             already[record.get("domain", "")] = record
 

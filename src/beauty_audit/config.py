@@ -32,6 +32,16 @@ class CrawlConfig:
     # always 1 — we never open parallel connections to a single site.
     concurrency: int = 4
 
+    # Minimum gap between any two requests, across all domains.
+    #
+    # Per-domain pacing is not enough on its own. A large share of these sites
+    # are Shopify tenants, and Shopify rate-limits by client IP across every
+    # store it hosts — so being polite to each domain separately still trips a
+    # 429 when several of its tenants are crawled at once. In the first full
+    # run that cost 45 of 216 brands, every one of which answered normally when
+    # retried one at a time.
+    global_min_interval: float = 1.5
+
     # Headless pages are far heavier than plain fetches — each one loads the
     # whole site. Kept low so memory stays bounded on a long run.
     browser_concurrency: int = 2

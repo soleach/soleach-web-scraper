@@ -150,6 +150,8 @@ class Fetcher:
             # verify; a TLS failure is itself a finding worth recording.
             verify=True,
         )
+        self._global_lock = asyncio.Lock()
+        self._last_request = 0.0
         self._domain_locks: dict[str, asyncio.Lock] = {}
         self._domain_last_hit: dict[str, float] = {}
         self._domain_failures: dict[str, int] = {}
@@ -270,6 +272,7 @@ class Fetcher:
             lock = self._domain_locks.setdefault(pace_domain, asyncio.Lock())
             async with lock:
                 await self._wait_turn(pace_domain, is_robots=is_robots)
+                await self._wait_global()
                 response = await self._attempt(url)
                 self._domain_last_hit[pace_domain] = time.monotonic()
 
@@ -277,9 +280,23 @@ class Fetcher:
             self._domain_failures[pace_domain] = self._domain_failures.get(pace_domain, 0) + 1
 
         # Cache failures too, so a resumed run does not retry a dead host
-        # forever. `cache_max_age_hours` bounds how long that decision sticks.
-        self._write_cache(response)
+        # forever — except throttling responses, which say nothing about the
+        # site and everything about how fast we were going. Caching those would
+        # freeze a temporary 429 into the dataset as "unreachable".
+        if response.status not in (429, 503):
+            self._write_cache(response)
         return response
+
+    async def _wait_global(self) -> None:
+        """Hold the floor rate across every domain, not just per host."""
+        interval = self.config.global_min_interval
+        if interval <= 0:
+            return
+        async with self._global_lock:
+            remaining = interval - (time.monotonic() - self._last_request)
+            if remaining > 0:
+                await asyncio.sleep(remaining)
+            self._last_request = time.monotonic()
 
     async def _wait_turn(self, domain: str, *, is_robots: bool) -> None:
         delay = self.config.delay
@@ -308,7 +325,13 @@ class Fetcher:
                 elapsed = int((time.monotonic() - started) * 1000)
                 # 429/503 mean "slow down", so back off rather than hammering.
                 if r.status_code in (429, 503) and attempt < self.config.max_retries:
-                    await asyncio.sleep(self.config.retry_backoff * (attempt + 1))
+                    # A server that says "slow down" usually says how long for.
+                    header = r.headers.get("retry-after", "")
+                    try:
+                        wait = float(header)
+                    except ValueError:
+                        wait = self.config.retry_backoff * (attempt + 1) * 2
+                    await asyncio.sleep(min(wait, 60.0))
                     last_error = f"HTTP {r.status_code}"
                     continue
                 text, encoding, mismatch = decode_body(r.content, r.headers.get("content-type"))
